@@ -174,9 +174,28 @@ def gedeckelt(kat: str, conf: float, beste: dict[str, float],
     return min(conf, CONFLICT) if gegen >= AEHNLICH and gegen > eigene else conf
 
 
+def seitenbild_fuer(bee, f):
+    """Das Seitenbild, das BeeNara Big zu dieser Datei sieht — oder ``None``.
+
+    Nur für Scans und Fotos (ihr Text kommt aus der Texterkennung) und nur, wenn das Modell Bilder
+    liest (``liest_bilder``: Big auf der Grafikkarte; auf der CPU kostet ein Bild Minuten). Big ist
+    mit Seitenbildern trainiert, die Hälfte der Aufgaben mit Bild — Briefkopf, Logo und Layout
+    helfen gerade dort, wo die OCR stolpert."""
+    if not getattr(bee, "liest_bilder", False):
+        return None
+    from . import ocr
+    try:
+        if not ocr.ist_scan(f.path, f.mime_type):
+            return None
+        return ocr.seitenbild(f.path, f.mime_type)
+    except Exception:
+        return None
+
+
 def beenara_waehlen(bee, text: str, kategorien: list[str], beste: dict[str, float], *,
                     sprache: str = "de",
-                    belastbar: dict[str, float] | None = None) -> tuple[str, float] | None:
+                    belastbar: dict[str, float] | None = None,
+                    bild=None) -> tuple[str, float] | None:
     """Stufe B mit BeeNara: ``(kategorie, konfidenz)`` oder ``None`` (trägt hier nicht).
 
     * sicher (Regel :data:`BEENARA_REGEL`: Konfidenz über der Risiko-Schwelle) → dieser Ordner
@@ -189,7 +208,8 @@ def beenara_waehlen(bee, text: str, kategorien: list[str], beste: dict[str, floa
     (:class:`Naehe`). ``bee.decide`` darf ``None`` liefern (ausgefallen, siehe pipeline); dann
     ``None``. Ordnerbereich und Textlänge bringt das Modell mit (``ordner_bereich``,
     ``text_zeichen`` — BeeNara Big liest 3–500 Ordner und mehr Text); ohne sie gelten die Werte
-    von BeeNara.
+    von BeeNara. ``bild``: das Seitenbild für Big oder eine Funktion, die es liefert (erst gerufen,
+    wenn das Modell hier wirklich rechnet — siehe :func:`seitenbild_fuer`); ``None``: ohne Bild.
     """
     from .assigner import CONFLICT
     from .beenara_laufzeit import NONE
@@ -198,8 +218,11 @@ def beenara_waehlen(bee, text: str, kategorien: list[str], beste: dict[str, floa
     bereich = getattr(bee, "ordner_bereich", (BEENARA_MIN, BEENARA_MAX))
     if not beenara_passt(namen, bereich) or not (text or "").strip():
         return None
+    if callable(bild):
+        bild = bild()
+    extra = {"images": [bild]} if bild is not None else {}
     d = bee.decide(beenara_text(text, getattr(bee, "text_zeichen", BEENARA_ZEICHEN)), namen,
-                   language=sprache, rule=BEENARA_REGEL)
+                   language=sprache, rule=BEENARA_REGEL, **extra)
     if d is None:
         return None
     if d.category is not None:
@@ -452,7 +475,7 @@ def analysieren(client, f, *, max_file_mb: int, kategorien: list[str], gedaechtn
                          kategorie=kat, confidence=s, quelle="gedaechtnis", kurz=True)
         # Stufe B mit BeeNara — wo es nicht trägt (Ordnerzahl), wählt das Sprachmodell.
         wahl = (beenara_waehlen(beenara, voll.strip(), kategorien, n.alle, sprache=sprache,
-                                belastbar=n.belastbar)
+                                belastbar=n.belastbar, bild=lambda: seitenbild_fuer(beenara, f))
                 if beenara is not None else None)
         if wahl is not None:
             kat, conf = wahl
@@ -508,7 +531,7 @@ def spar_mit_beenara(bee, client, f, vorab: Vorab, *, kategorien: list[str], ged
     vec = client.embed(gedaechtnis_text(client, f.path, embedding_text_for(vorab.analysis)))
     n = gedaechtnis.naehe(vec)
     wahl = beenara_waehlen(bee, text.strip(), kategorien, n.alle, sprache=sprache,
-                           belastbar=n.belastbar)
+                           belastbar=n.belastbar, bild=lambda: seitenbild_fuer(bee, f))
     if wahl is None:
         return vorab
     kat, conf = wahl

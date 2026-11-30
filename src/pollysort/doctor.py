@@ -206,6 +206,23 @@ def _beenara_big_check(_hive: Path | None) -> Check | None:
     return (label, "ok", i18n.t("doctor.bn.ok", version=s.version, mb=s.mb))
 
 
+def _ocr_check(_hive: Path | None) -> Check | None:
+    """Die Texterkennung — nur, wenn sie (teilweise) geladen ist; sonst trifft es hier nicht zu."""
+    from . import ocr
+    label = i18n.t("doctor.ocr")
+    s = ocr.stand()
+    if not s.vollstaendig:
+        return (label, "warn", i18n.t("doctor.ocr.partial")) if s.angefangen else None
+    grund = ocr.warum_nicht(config.load_config())
+    if grund == "aus":
+        return (label, "ok", i18n.t("doctor.bn.aus", version=s.version))
+    if grund == "version":
+        return (label, "warn", i18n.t("doctor.ocr.version", version=s.version, need=ocr.VERSION))
+    if grund == "laufzeit":
+        return (label, "warn", i18n.t("doctor.ocr.laufzeit", version=s.version))
+    return (label, "ok", i18n.t("doctor.bn.ok", version=s.version, mb=s.mb))
+
+
 def _tresor_check(_hive: Path | None) -> Check | None:
     """Wo liegen die gespeicherten Zugangsdaten? Gewarnt wird, wenn eines im Klartext in einer
     Datei steht oder im Tresor erwartet wird, dort aber fehlt. Ist nichts hinterlegt, trifft
@@ -225,7 +242,7 @@ def run_checks(hive: Path | None) -> list[Check]:
     """Alle Health-Checks ausführen. Jeder Check ist isoliert (ein Fehler kippt nie alles);
     ``None`` heißt „trifft auf diese Umgebung nicht zu" und wird ausgelassen."""
     checks = (_py_check, _provider_check, _models_check, _gpu_check, _db_check, _extras_check,
-              _memory_check, _beenara_check, _beenara_big_check, _tresor_check)
+              _memory_check, _beenara_check, _beenara_big_check, _ocr_check, _tresor_check)
     out: list[Check] = []
     for fn in checks:
         try:

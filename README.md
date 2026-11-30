@@ -221,6 +221,7 @@ All of these are optional; PollySort sorts without them.
 |---|---|---|
 | <img src="docs/bilder/icons/biene.svg" width="28" alt=""> | **BeeNara**, the local sorting model (~370 MB, CPU, offline) | Tick it in the setup, use **Workshop → BeeNara → Download** in the app, or type `beenara pull` in the console. Its runtime (`onnxruntime`, `tokenizers`, `numpy`) is installed with it |
 | <img src="docs/bilder/icons/chip.svg" width="28" alt=""> | **BeeNara Big** for large folder trees (~4.7 GB, NVIDIA GPU with 8 GB or more) | **Workshop → BeeNara → BeeNara Big → Download**, or `beenara big pull` in the console. It checks the graphics card first and installs PyTorch with CUDA to match your driver |
+| <img src="docs/bilder/icons/lupe.svg" width="28" alt=""> | **Text recognition (OCR)** for scanned PDFs and photos (~32 MB, CPU, offline) | **Workshop → Text recognition → Download**, or `ocr pull` in the console. Without it, scans and photos have no local text: memory and BeeNara cannot file them |
 | <img src="docs/bilder/icons/haus.svg" width="28" alt=""> | **Ollama** for *local* mode: full AI analysis on your own machine | Install [Ollama](https://ollama.com) and start it. Both models then come with one click each: **Workshop → Ollama → Download** for the language model `qwen3.5:9b` (~6.6 GB) and the memory model (RAG) `nomic-embed-text-v2-moe` (~1 GB), or `ollama pull` in the PollySort console for whatever is missing |
 | <img src="docs/bilder/icons/route.svg" width="28" alt=""> | **OpenRouter** for *cloud* mode: best quality, paid per use | Create a key on [openrouter.ai](https://openrouter.ai) and enter it with `key set` in the console |
 
@@ -247,7 +248,8 @@ pollysort-cli doctor
 | `[app]` | a native window for `pollysort-app` (pywebview) | a frameless Edge/Chrome window, otherwise a browser tab |
 | `[beenara]` | the runtime for BeeNara (`onnxruntime`, `tokenizers`, `numpy`) | `beenara pull` installs it when you need it |
 | `[beenara-big]` | the runtime for BeeNara Big (`torch`, `transformers`, `peft`, …) | `beenara big pull` installs it, with **CUDA**: PyTorch from PyPI is CPU-only on Windows, so prefer letting PollySort install it |
-| `[full]` | `extract`, `app` and `beenara` | |
+| `[ocr]` | text recognition for scans and photos (`rapidocr`, `onnxruntime`, `pypdfium2`, `pillow`) | `ocr pull` installs it together with the models |
+| `[full]` | `extract`, `app`, `beenara` and `ocr` | |
 
 Update with `uv tool install --force ".[extract,app]"` (or `pipx install --force …`).
 
@@ -499,6 +501,7 @@ list the **English alias** first and the original **German** name in parentheses
 | `calendar [notify]` (`kalender [melden]`) | Show deadlines · send due reminders via the notification routes |
 | `swarm` (`schwarm`) | Overview: Queen & bees (combs, open cases, projects, deadlines) |
 | `recommend [para\|johnny\|dewey]` (`empfehlung`) | Filing-strategy suggestions + dynamic hints |
+| `ocr [pull\|on\|off\|remove]` (`ocr [laden\|an\|aus\|entfernen]`) | Text recognition for scanned PDFs and photos: status, download (~32 MB), switch, remove |
 
 ### Pro
 
@@ -667,6 +670,14 @@ open (Apache-2.0) on Hugging Face:
 - **Asks when two folders fit equally well.** v0.5 was trained on documents that belong to two
   folders at once. In such cases it splits its confidence between them and asks; in the
   benchmark it filed 1 of 152 such documents on its own.
+- **Reads scans and photos with their page.** With text recognition loaded (`ocr pull`), a
+  scanned PDF or a photo reaches Big as recognised text plus the first page as an image — Big was
+  trained with page images. On the 70 test documents rendered as scans and phone photos
+  (`tools/testprojekte.py --scans`, `tools/ocr_messung.py`) the page image raised the share Big
+  filed on its own from 53 % to 67–70 % with 12 folders and from 43–44 % to 49–51 % with 30
+  folders, none of them wrong; with 3–6 folders it filed all of them. Before, Big never saw
+  scans or photos. The image costs about 1.2 s per document on a laptop GPU; on the CPU Big
+  stays with the text.
 - **Needs a graphics card.** `beenara big pull` (or the Workshop) first checks for an NVIDIA GPU
   with at least 8 GB, then downloads the adapter and the base model from fixed commits with
   checksums, and installs PyTorch with CUDA to match your driver. In a short test on a laptop

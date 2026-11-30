@@ -271,6 +271,18 @@ class Dienst:
                 "zeilen": [{"art": art, "emoji": emoji, "text": text}
                            for art, emoji, text in beenara_big.bericht(cfg)]}
 
+    def _ocr(self) -> dict:
+        """Der Stand der Texterkennung — für die Werkstatt. Rein lokal, kein Netz."""
+        from .. import ocr
+        cfg = config.load_config()
+        s = ocr.stand()
+        grund = ocr.warum_nicht(cfg)
+        return {"bereit": grund is None, "grund": grund, "an": bool(getattr(cfg, "ocr", True)),
+                "vorhanden": s.vollstaendig, "angefangen": s.angefangen, "passend": s.passend,
+                "version": s.version, "mb": s.mb, "ungefaehr_mb": ocr.UNGEFAEHR_MB,
+                "zeilen": [{"art": art, "emoji": emoji, "text": text}
+                           for art, emoji, text in ocr.bericht(cfg)]}
+
     @staticmethod
     def _provider(name: str) -> str:
         provider = config.provider_aus_wort(name)
@@ -466,7 +478,7 @@ class Dienst:
                 "flugrouten_hinweis": tresor.lage_text(offen, default_path()),
                 "modell": cfg.llm_model,
                 "sorten": [{"kurz": k, "id": v} for k, v in NEKTAR_SORTEN.items()],
-                "beenara": self._beenara(), "beenara_big": self._beenara_big()}
+                "beenara": self._beenara(), "beenara_big": self._beenara_big(), "ocr": self._ocr()}
 
     # ------------------------------------------------------------------ #
     #  Flugrouten einrichten — die Funktionen hinter einem Formular in der Werkstatt.
@@ -1377,6 +1389,41 @@ class Dienst:
             raise Ungueltig(i18n.t("bn.remove.failed", err=exc))
         self.con.honey(i18n.t("bb.remove.done"), "🗑️")
         return self._beenara_big()
+
+    # -- Texterkennung — wie 'ocr laden|an|aus|entfernen' ----------------------------------------
+    @auftrag("ocr_laden")
+    def ocr_laden(self) -> dict:
+        """Die OCR-Modelle (~32 MB) und die Laufzeit holen."""
+        from .. import ocr
+        try:
+            ok = ocr.einrichten(self.con)
+        except Exception as exc:
+            self.con.error(i18n.t("ocr.err.download", err=exc))
+            ok = False
+        return {"ok": ok, "ocr": self._ocr()}
+
+    @auftrag("ocr_entfernen")
+    def ocr_entfernen(self) -> dict:
+        """Nur die eigenen Downloads unter ~/.pollysort/modelle/OCR — die Seite fragt vorher."""
+        from .. import ocr
+        s = ocr.stand()
+        if not s.vollstaendig and not s.angefangen:
+            self.con.info(i18n.t("ocr.remove.none"), "🔍")
+            return self._ocr()
+        try:
+            ocr.entfernen()
+        except OSError as exc:
+            raise Ungueltig(i18n.t("bn.remove.failed", err=exc))
+        self.con.honey(i18n.t("ocr.remove.done"), "🗑️")
+        return self._ocr()
+
+    @auftrag("ocr_schalten", sperre=False)
+    def ocr_schalten(self, an: bool = True) -> dict:
+        cfg = config.load_config()
+        cfg.ocr = bool(an)
+        config.save_config(cfg)
+        self.con.honey(i18n.t("ocr.set.on" if an else "ocr.set.off"), "🔍")
+        return self._ocr()
 
     # -- Automatisches Update (pollysort.modell_update) — wie 'beenara autoupdate an|aus' -------
     @auftrag("modelle_aktualisieren")

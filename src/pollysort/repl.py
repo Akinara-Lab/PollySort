@@ -264,7 +264,7 @@ class BeehiveShell(cmd.Cmd):
 
     # Befehle, die auch OHNE aktives Projekt erlaubt sind.
     _NO_PROJECT_OK = {"neu", "wechsel", "ordner", "projekte", "setup",
-                      "home", "start", "zuhause", "doctor", "beenara", "ollama",
+                      "home", "start", "zuhause", "doctor", "beenara", "ollama", "ocr",
                       "modell", "modellwechsel", "flugrouten", "api",
                       "schluessel", "key", "apikey",
                       "thema", "theme", "farbe", "ansicht", "view",
@@ -398,6 +398,7 @@ class BeehiveShell(cmd.Cmd):
             ("doctor", "doctor", "help.d.doctor"),
             ("beenara [laden|big|modell]", "beenara [pull|big|model]", "help.d.beenara"),
             ("ollama [laden [sprache|gedaechtnis]]", "ollama [pull [language|memory]]", "help.d.ollama"),
+            ("ocr [laden|an|aus|entfernen]", "ocr [pull|on|off|remove]", "help.d.ocr"),
             ("sprache <de|en>", "language <de|en>", "help.d.language"),
             ("thema [dunkel|hell|auto]", "theme [dark|light|auto]", "help.d.theme"),
             ("ansicht [statisch|log]", "view [static|log]", "help.d.view"),
@@ -1327,6 +1328,43 @@ class BeehiveShell(cmd.Cmd):
             self._beenara_status()
         else:
             self.con.ask(i18n.t("bn.usage"))
+
+    def do_ocr(self, arg: str) -> None:
+        """ocr [laden|an|aus|entfernen] — die Texterkennung für Scans und Fotos."""
+        from pollysort import ocr
+        sub = arg.strip().lower()
+        if sub in self._LADEN:
+            try:
+                ocr.einrichten(self.con)
+            except Exception as exc:
+                self.con.error(i18n.t("ocr.err.download", err=exc))
+        elif sub in ("an", "ein", "on", "enable", "aus", "off", "disable"):
+            cfg = config.load_config()
+            cfg.ocr = sub in ("an", "ein", "on", "enable")
+            config.save_config(cfg)
+            self.con.honey(i18n.t("ocr.set.on" if cfg.ocr else "ocr.set.off"), "🔍")
+        elif sub in self._ENTFERNEN:
+            s = ocr.stand()
+            if not s.vollstaendig and not s.angefangen:
+                self.con.info(i18n.t("ocr.remove.none"), "🔍")
+                return
+            if not self._ja(i18n.t("ocr.remove.confirm", mb=s.mb)):
+                self.con.info(i18n.t("r.cancelled"), "🔍")
+                return
+            try:
+                ocr.entfernen()
+            except OSError as exc:
+                self.con.error(i18n.t("bn.remove.failed", err=exc))
+                return
+            self.con.honey(i18n.t("ocr.remove.done"), "🗑️")
+        elif sub in ("", "status", "info"):
+            self.con.rule(i18n.t("ocr.title"))
+            self.con.info(i18n.t("ocr.what"), "🔍")
+            for art, emoji, text in ocr.bericht(config.load_config()):
+                getattr(self.con, art)(text, emoji)
+            self.con.info(i18n.t("ocr.usage"), "🔍")
+        else:
+            self.con.ask(i18n.t("ocr.usage"))
 
     def _beenara_laden(self) -> bool:
         """Modell und Laufzeit holen (auch aus dem Erststart). Ein unerwarteter Fehler darf

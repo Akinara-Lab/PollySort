@@ -542,6 +542,8 @@ _CATALOG: dict[str, dict[str, str]] = {
                       "en": "Set responsibility in the background"},
     "help.d.doctor": {"de": "Health-Check: Python, KI-Provider, Modelle, Datenbank, Gedächtnis",
                       "en": "Health check: Python, AI provider, models, database, memory"},
+    "help.d.ocr": {"de": "Texterkennung für Scans und Fotos: laden · an/aus · entfernen",
+                   "en": "Text recognition for scans and photos: pull · on/off · remove"},
     "help.d.beenara": {"de": "Lokale Entscheider-Modelle: laden · an/aus · entfernen · Big · Modellwahl",
                        "en": "Local decider models: download · on/off · remove · Big · model choice"},
     "help.d.ollama": {"de": "Ollama-Modelle für den Modus Lokal laden (Sprachmodell, Gedächtnis)",
@@ -613,6 +615,13 @@ _CATALOG: dict[str, dict[str, str]] = {
                            "en": "version {version} · runtime missing → 'beenara pull'"},
     "doctor.beenara_big": {"de": "BeeNara Big", "en": "BeeNara Big"},
     "doctor.tresor": {"de": "Tresor", "en": "Keyring"},
+    "doctor.ocr": {"de": "Texterkennung", "en": "Text recognition"},
+    "doctor.ocr.partial": {"de": "unvollständig → 'ocr laden' setzt fort",
+                           "en": "incomplete → 'ocr pull' resumes"},
+    "doctor.ocr.version": {"de": "Version {version}, erwartet {need} → 'ocr laden'",
+                           "en": "version {version}, expected {need} → 'ocr pull'"},
+    "doctor.ocr.laufzeit": {"de": "Version {version} · Laufzeit fehlt → 'ocr laden'",
+                            "en": "version {version} · runtime missing → 'ocr pull'"},
     "doctor.bb.partial": {"de": "unvollständig → 'beenara big laden' setzt fort",
                           "en": "incomplete → 'beenara big pull' resumes"},
     "doctor.bb.version": {"de": "Version {version}, erwartet {need} → 'beenara big laden'",
@@ -835,12 +844,14 @@ _CATALOG: dict[str, dict[str, str]] = {
     # Text, gilt der bn.…-Text (beenara._t).
     "bb.title": {"de": "🐝 BeeNara Big", "en": "🐝 BeeNara Big"},
     "bb.what": {
-        "de": "Das große Modell für ganze Ordnerbäume (3 bis etwa 300 Ordner). Es schlägt den "
-              "passenden Ordner vor — in dieser Version immer als Rückfrage, nie automatisch. "
-              "Braucht eine NVIDIA-Grafikkarte mit mindestens 8 GB; ca. 4,7 GB Download.",
-        "en": "The large model for whole folder trees (3 to about 300 folders). It suggests the "
-              "right folder — in this version always as a review, never automatically. Needs an "
-              "NVIDIA graphics card with at least 8 GB; about 4.7 GB download.",
+        "de": "Das große Modell für ganze Ordnerbäume (3 bis etwa 300 Ordner). Bei 3 bis 49 Ordnern "
+              "sortiert es selbst ein, wenn es sicher genug ist, sonst schlägt es den passenden Ordner "
+              "vor. Bei Scans und Fotos sieht es auch das Seitenbild. Braucht eine NVIDIA-Grafikkarte "
+              "mit mindestens 8 GB; ca. 4,7 GB Download.",
+        "en": "The large model for whole folder trees (3 to about 300 folders). With 3 to 49 folders "
+              "it files on its own when it is sure enough, otherwise it suggests the right folder. "
+              "For scans and photos it also sees the page image. Needs an NVIDIA graphics card with "
+              "at least 8 GB; about 4.7 GB download.",
     },
     "bb.status.ok": {"de": "Geladen: Version {version} · {mb} MB · {path}",
                      "en": "Downloaded: version {version} · {mb} MB · {path}"},
@@ -951,6 +962,67 @@ _CATALOG: dict[str, dict[str, str]] = {
     "bb.remove.done": {"de": "BeeNara Big entfernt.", "en": "BeeNara Big removed."},
     "bb.remove.none": {"de": "BeeNara Big ist nicht geladen — nichts zu entfernen.",
                        "en": "BeeNara Big is not downloaded — nothing to remove."},
+    # Texterkennung (OCR) für Scans und Fotos (ocr.py). Fehlt hier ein Text, gilt der bn.…-Text.
+    "ocr.title": {"de": "🔍 Texterkennung (OCR)", "en": "🔍 Text recognition (OCR)"},
+    "ocr.what": {
+        "de": "Liest gescannte PDFs und Fotos, damit Gedächtnis, BeeNara und BeeNara Big auch sie "
+              "einsortieren können. Rechnet auf der CPU (1–3 s je Seite, höchstens 3 Seiten). "
+              "RapidOCR, ca. 32 MB Download.",
+        "en": "Reads scanned PDFs and photos so that memory, BeeNara and BeeNara Big can file them too. "
+              "Runs on the CPU (1–3 s per page, at most 3 pages). RapidOCR, about 32 MB download.",
+    },
+    "ocr.status.ok": {"de": "Geladen: RapidOCR {version} · {mb} MB · {path}",
+                      "en": "Downloaded: RapidOCR {version} · {mb} MB · {path}"},
+    "ocr.status.none": {"de": "Nicht geladen. 'ocr laden' holt die Modelle (ca. {mb} MB).",
+                        "en": "Not downloaded. 'ocr pull' fetches the models (about {mb} MB)."},
+    "ocr.status.partial": {"de": "Unvollständig — 'ocr laden' setzt den Download fort.",
+                           "en": "Incomplete — 'ocr pull' resumes the download."},
+    "ocr.active.ja": {"de": "Bereit: Scans und Fotos werden gelesen.",
+                      "en": "Ready: scans and photos are read."},
+    "ocr.active.laufzeit": {"de": "Liest noch nicht: Die Laufzeit fehlt ({pakete}) — "
+                                  "'ocr laden' installiert sie.",
+                            "en": "Not reading yet: the runtime is missing ({pakete}) — "
+                                  "'ocr pull' installs it."},
+    "ocr.active.version": {"de": "Liest nicht: Geladen ist {have}, dieses PollySort braucht {need} — "
+                                 "'ocr laden' holt sie.",
+                           "en": "Not reading: {have} is downloaded, this PollySort needs {need} — "
+                                 "'ocr pull' fetches it."},
+    "ocr.active.aus": {"de": "Aus — die Modelle bleiben geladen, Scans und Fotos werden nicht gelesen.",
+                       "en": "Off — the models stay downloaded, scans and photos are not read."},
+    "ocr.set.on": {"de": "Texterkennung an — Scans und Fotos werden gelesen, sobald Modelle und "
+                         "Laufzeit da sind.",
+                   "en": "Text recognition on — scans and photos are read once models and runtime "
+                         "are there."},
+    "ocr.set.off": {"de": "Texterkennung aus — die Modelle bleiben geladen.",
+                    "en": "Text recognition off — the models stay downloaded."},
+    "ocr.usage": {"de": "Nutzung: ocr (Stand) · ocr laden · ocr an · ocr aus · ocr entfernen",
+                  "en": "Usage: ocr (status) · ocr pull · ocr on · ocr off · ocr remove"},
+    "ocr.rt.installing": {"de": "Installiere die Laufzeit für die Texterkennung ({pakete}) …",
+                          "en": "Installing the runtime for text recognition ({pakete}) …"},
+    "ocr.rt.done": {"de": "Laufzeit installiert — die Texterkennung liest ab dem nächsten Lauf mit.",
+                    "en": "Runtime installed — text recognition reads along from the next run."},
+    "ocr.current": {"de": "Texterkennung ist aktuell (RapidOCR {version}) · {path}",
+                    "en": "Text recognition is up to date (RapidOCR {version}) · {path}"},
+    "ocr.start": {
+        "de": "Lade {n} Datei(en), {mb} MB — RapidOCR {version} → {path}. "
+              "Strg-C unterbricht, 'ocr laden' setzt später fort.",
+        "en": "Downloading {n} file(s), {mb} MB — RapidOCR {version} → {path}. "
+              "Ctrl-C pauses, 'ocr pull' resumes later.",
+    },
+    "ocr.progress": {"de": "Texterkennung laden", "en": "Downloading text recognition"},
+    "ocr.done": {"de": "Texterkennung geladen und geprüft (RapidOCR {version}, {mb} MB) · {path}",
+                 "en": "Text recognition downloaded and verified (RapidOCR {version}, {mb} MB) · {path}"},
+    "ocr.interrupted": {"de": "Unterbrochen — 'ocr laden' setzt an derselben Stelle fort.",
+                        "en": "Paused — 'ocr pull' resumes where it stopped."},
+    "ocr.err.download": {"de": "Download fehlgeschlagen: {err} — 'ocr laden' versucht es erneut "
+                               "und setzt fort.",
+                         "en": "Download failed: {err} — 'ocr pull' tries again and resumes."},
+    "ocr.remove.confirm": {"de": "Texterkennung ({mb} MB) von diesem Rechner entfernen? [j/N]: ",
+                           "en": "Remove text recognition ({mb} MB) from this computer? [y/N]: "},
+    "ocr.err.read": {"de": "Zuletzt nicht lesbar: {err}", "en": "Last unreadable: {err}"},
+    "ocr.remove.done": {"de": "Texterkennung entfernt.", "en": "Text recognition removed."},
+    "ocr.remove.none": {"de": "Die Texterkennung ist nicht geladen — nichts zu entfernen.",
+                        "en": "Text recognition is not downloaded — nothing to remove."},
     # Dreistufige Entscheidung & Nacherfassung (Plan §8.3)
     "pl.quellen": {"de": "Entschieden: {teile}", "en": "Decided: {teile}"},
     "pl.quelle.gedaechtnis": {"de": "{n} aus dem Gedächtnis", "en": "{n} from memory"},
@@ -3088,6 +3160,20 @@ _CATALOG: dict[str, dict[str, str]] = {
               "stay as they are.",
     },
     "web.run.bb.title": {"de": "BeeNara Big laden", "en": "Downloading BeeNara Big"},
+    "web.run.ocr.title": {"de": "Texterkennung laden", "en": "Downloading text recognition"},
+    "web.btn.ocr_pull": {"de": "Herunterladen (ca. 32 MB)", "en": "Download (about 32 MB)"},
+    "web.ocr.use": {"de": "Scans und Fotos lesen", "en": "Read scans and photos"},
+    "web.ocr.chip.on": {"de": "liest mit", "en": "reading along"},
+    "web.ocr.remove.text": {
+        "de": "Die Texterkennung ({mb} MB) von diesem Rechner entfernen? Deine Dokumente bleiben, "
+              "wie sie sind.",
+        "en": "Remove text recognition ({mb} MB) from this computer? Your documents stay as they are.",
+    },
+    "web.toast.ocr.ready": {"de": "Texterkennung ist bereit", "en": "Text recognition is ready"},
+    "web.toast.ocr.ready.text": {"de": "Ab dem nächsten Sortierlauf werden Scans und Fotos gelesen.",
+                                 "en": "Scans and photos are read from the next sorting run."},
+    "web.toast.ocr.failed": {"de": "Texterkennung ist noch nicht bereit",
+                             "en": "Text recognition is not ready yet"},
     "web.toast.bb.ready": {"de": "BeeNara Big ist bereit", "en": "BeeNara Big is ready"},
     "web.toast.bb.ready.text": {"de": "Ab dem nächsten Sortierlauf schlägt es Ordner vor.",
                                 "en": "It suggests folders from the next sorting run."},

@@ -70,8 +70,11 @@ beenara = ["onnxruntime>=1.30", "tokenizers>=0.20", "numpy>=1.26"]
 # CUDA kommt aus dem PyTorch-Index; 'beenara big laden' wählt ihn passend zum Treiber.
 beenara-big = ["torch>=2.14", "transformers>=5.17", "peft>=0.21", "safetensors>=0.8",
                "tokenizers>=0.20", "pillow>=10"]
+# Texterkennung (OCR) für Scans und Fotos — RapidOCR auf der CPU, PDF-Seiten rendert pypdfium2. Die
+# Modelle (~32 MB) holt 'ocr laden' und installiert dieses Extra mit — gleiche Liste wie ocr.PAKETE.
+ocr = ["rapidocr>=3.10", "onnxruntime>=1.30", "pypdfium2>=4.30", "pillow>=10"]
 # Alles Optionale auf einmal.
-full = ["pollysort[extract,app,beenara]"]
+full = ["pollysort[extract,app,beenara,ocr]"]
 dev = ["pytest>=8.0", "ruff>=0.5"]
 
 [project.scripts]
