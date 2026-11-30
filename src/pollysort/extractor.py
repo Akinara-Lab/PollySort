@@ -111,17 +111,21 @@ AUSZUG_ZEICHEN = 1500
 
 
 def volltext(path: Path, mime_type: str | None = None) -> str | None:
-    """Der lokal lesbare Text eines Dokuments — ohne KI. ``None`` für Bilder & Unlesbares.
+    """Der lokal lesbare Text eines Dokuments — ohne KI. ``None`` für Unlesbares.
 
     Textformate über markitdown bzw. roh, PDFs über markitdown/pypdf (derselbe Weg, den die
-    lokale KI ohnehin braucht, weil Ollama keine Datei-Anhänge kennt).
+    lokale KI ohnehin braucht, weil Ollama keine Datei-Anhänge kennt). Gescannte PDFs und Bilder
+    liest die Texterkennung (:mod:`pollysort.ocr`), sobald sie geladen ist — sonst ``None``.
     """
+    from . import ocr
     suffix = path.suffix.lower()
     if (mime_type or "").startswith(TEXT_MIME_PREFIXES) or suffix in TEXT_SUFFIXES:
         text = _extract_text(path)
     elif suffix == ".pdf" or mime_type == PDF_MIME:
         from .llm.client import _local_file_text
         text = _local_file_text(path)
+    elif ocr.ist_bild(path, mime_type):
+        text = ocr.text(path, mime_type)
     else:
         return None
     return text if text and text.strip() else None

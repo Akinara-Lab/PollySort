@@ -503,6 +503,10 @@ class _Behutsam:
         for name in ("ordner_bereich", "text_zeichen"):
             if hasattr(bee, name):
                 setattr(self, name, getattr(bee, name))
+        # Seitenbilder (Scans, Fotos) bekommt nur BeeNara Big, und nur auf der Grafikkarte — auf der
+        # CPU kostet ein Bild Minuten (entscheidung.seitenbild_fuer).
+        self.liest_bilder = (getattr(bee, "image_processor", None) is not None
+                             and str(getattr(bee, "device", "cpu")).startswith("cuda"))
 
     def decide(self, text: str, kategorien: list[str], **kw):
         if self.aus:

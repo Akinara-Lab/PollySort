@@ -452,20 +452,27 @@ def _local_file_text(path: Path) -> str | None:
     """Bester lokaler Text-Extrakt für Binärdateien (v. a. PDF).
 
     Ollama kennt keine Datei-Anhänge (führte zu HTTP 400) — der Text muss lokal
-    gewonnen werden: markitdown, wenn installiert (Extra ``[extract]``), sonst pypdf.
+    gewonnen werden: markitdown, wenn installiert (Extra ``[extract]``), sonst pypdf. Hat ein PDF
+    keine Textebene (Scan), liest die Texterkennung (:mod:`pollysort.ocr`), sobald sie geladen ist.
     """
+    text: str | None = None
     try:
         from markitdown import MarkItDown
-        return MarkItDown().convert(str(path)).text_content
+        text = MarkItDown().convert(str(path)).text_content
     except Exception:
-        pass
-    if path.suffix.lower() == ".pdf":
+        text = None
+    pdf = path.suffix.lower() == ".pdf"
+    if text is None and pdf:
         try:
             from pypdf import PdfReader
-            return "\n".join((pg.extract_text() or "") for pg in PdfReader(str(path)).pages)
+            text = "\n".join((pg.extract_text() or "") for pg in PdfReader(str(path)).pages)
         except Exception:
-            return None
-    return None
+            text = None
+    if pdf:
+        from .. import ocr
+        if len("".join((text or "").split())) < ocr.TEXTEBENE_MIN:
+            text = ocr.text(path) or text
+    return text
 
 
 class OllamaClient(OpenRouterClient):

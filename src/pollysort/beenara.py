@@ -234,8 +234,8 @@ def warum_nicht(cfg) -> str | None:
     return None
 
 
-def _installationsbefehl() -> list[str] | None:
-    """Wie sich Pakete in genau die Umgebung bringen lassen, in der PollySort läuft.
+def _installationsbefehl(pakete: tuple[str, ...] = PAKETE) -> list[str] | None:
+    """Wie sich ``pakete`` in genau die Umgebung bringen lassen, in der PollySort läuft.
 
     pip, wenn vorhanden (venv, pipx); sonst ``uv pip --python`` (uv-Tool-Umgebungen haben
     kein pip). Außerhalb einer venv mit ``--user``, wie der Installer.
@@ -244,10 +244,10 @@ def _installationsbefehl() -> list[str] | None:
         befehl = [sys.executable, "-m", "pip", "install", "--quiet"]
         if sys.prefix == sys.base_prefix:
             befehl.append("--user")
-        return [*befehl, *PAKETE]
+        return [*befehl, *pakete]
     uv = shutil.which("uv")
     if uv:
-        return [uv, "pip", "install", "--quiet", "--python", sys.executable, *PAKETE]
+        return [uv, "pip", "install", "--quiet", "--python", sys.executable, *pakete]
     return None
 
 
@@ -500,8 +500,13 @@ def _herkunft_schreiben(d: Path, q: Quelle, sha: str, dateien: dict[str, dict]) 
 
 
 def _offene_laden(con, client: httpx.Client, q: Quelle, d: Path, sha: str,
-                  dateien: dict[str, dict], offen: list[str]) -> bool:
-    """Die fehlenden Dateien laden — mit Platz-Check und Fortschrittsbalken."""
+                  dateien: dict[str, dict], offen: list[str],
+                  url_fuer: Callable[[str], str] | None = None) -> bool:
+    """Die fehlenden Dateien laden — mit Platz-Check und Fortschrittsbalken. ``url_fuer``: woher
+    eine Datei kommt (Standard: der Hub auf dem Commit ``sha``)."""
+    if url_fuer is None:
+        def url_fuer(p: str) -> str:
+            return f"{_endpoint()}/{q.repo}/resolve/{sha}/{p}"
     gesamt = sum(dateien[p]["size"] for p in offen)
     # Was von einem früheren Versuch schon als .part daliegt, muss nicht mehr übers Netz.
     noch = gesamt - sum(min(_part_groesse(d / p), dateien[p]["size"]) for p in offen)
@@ -514,8 +519,7 @@ def _offene_laden(con, client: httpx.Client, q: Quelle, d: Path, sha: str,
         with con.progress(_t(q, "progress"), transfer=True) as prog:
             task = prog.add_task(_t(q, "progress"), total=gesamt)
             for p in offen:
-                _datei_laden(client, f"{_endpoint()}/{q.repo}/resolve/{sha}/{p}", d / p,
-                             dateien[p], lambda n: prog.advance(task, n))
+                _datei_laden(client, url_fuer(p), d / p, dateien[p], lambda n: prog.advance(task, n))
         # Erst jetzt tauschen, alles in einem Zug — sonst läge nach einem abgebrochenen
         # Update ein neues Modell neben der alten Kalibrierung. Ohne herkunft.json gilt der
         # Ordner während des Tauschs als unvollständig; 'beenara laden' räumt das dann auf.
@@ -611,6 +615,41 @@ def _laden_quelle(con, q: Quelle, d: Path, *, client: httpx.Client | None = None
     finally:
         if eigener:
             client.close()
+
+
+def laden_fest(con, q: Quelle, d: Path, dateien: dict[str, dict], url_fuer: Callable[[str], str], *,
+               client: httpx.Client | None = None) -> bool:
+    """Wie :func:`laden_quelle`, nur ohne Hub-Abfrage: Adresse, Größe und SHA-256 jeder Datei stehen
+    schon fest (``dateien``: ``{name: {"size", "sha256"}}``, ``url_fuer(name)``) — für Modelle, die nicht
+    auf Hugging Face liegen (die Texterkennung, :mod:`pollysort.ocr`). ``q.revision`` ist der Stand, der
+    in ``herkunft.json`` landet."""
+    sperre = _ladesperre(d)
+    if not sperre.acquire(blocking=False):
+        con.info(_t(q, "busy"), "⏳")
+        return False
+    try:
+        if stand_in(d, q).passend:
+            con.honey(_t(q, "current", version=q.revision[:7], path=d), "✅")
+            return True
+        alt = (_herkunft_lesen(d) or {}).get("dateien") or {}
+        offen = [p for p, info in dateien.items() if not _aktuell(d / p, info, alt.get(p))]
+        d.mkdir(parents=True, exist_ok=True)
+        if offen:
+            eigener = client is None
+            if client is None:
+                client = httpx.Client(follow_redirects=True, timeout=httpx.Timeout(30.0, connect=10.0),
+                                      headers={"User-Agent": f"pollysort/{__version__}"})
+            try:
+                if not _offene_laden(con, client, q, d, q.revision, dateien, offen, url_fuer):
+                    return False
+            finally:
+                if eigener:
+                    client.close()
+        _herkunft_schreiben(d, q, q.revision, dateien)
+        con.honey(_t(q, "done", version=q.revision[:7], mb=_mb(stand_in(d, q).belegt), path=d), "✅")
+        return True
+    finally:
+        sperre.release()
 
 
 def einrichten(con, *, client: httpx.Client | None = None) -> bool:

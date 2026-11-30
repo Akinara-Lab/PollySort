@@ -598,6 +598,11 @@
       $('#lauf-text').textContent = S.lauf.text || (big ? '' : t('bn.checking', { repo: (S.z.beenara || {}).repo || '' }));
       return;
     }
+    if (S.lauf.name === 'ocr_laden') {
+      $('#lauf-titel').textContent = t('web.run.ocr.title');
+      $('#lauf-text').textContent = S.lauf.text || '';
+      return;
+    }
     if (S.lauf.name === 'modelle_aktualisieren') {
       $('#lauf-titel').textContent = t('web.run.update.title');
       $('#lauf-text').textContent = S.lauf.text || '';
@@ -1057,6 +1062,20 @@
         <small class="leise">${esc(t('web.bn.auto.text'))}</small></div>` : ''}
       ${bigTeil}
       ${laufBlock()}</section>`;
+    // Texterkennung (OCR): liest Scans und Fotos, damit Gedächtnis und BeeNara auch sie einsortieren.
+    const oc = w.ocr;
+    const ocChip = oc.bereit ? ['wache', 'web.ocr.chip.on'] : oc.grund === 'aus' ? ['aus', 'web.bn.chip.off']
+      : oc.vorhanden || oc.angefangen ? ['frage', 'web.bn.chip.incomplete'] : ['aus', 'web.bn.chip.missing'];
+    const ocUnfertig = !oc.vorhanden || oc.angefangen || oc.grund === 'version' || oc.grund === 'laufzeit';
+    const ocrKarte = `<section class="karte" aria-labelledby="ocr-titel"><div class="zeile weit"><h2 id="ocr-titel" class="mit-symbol">${P.sprite('lupe', 'symbol')}<span>${esc(ohneEmoji(t('ocr.title')))}</span></h2>
+        <span class="chip ${ocChip[0]}">${esc(t(ocChip[1]))}</span></div>
+      <p class="hinweis">${esc(t('ocr.what'))}</p>
+      ${oc.zeilen.map((z) => `<p class="mit-symbol ${z.art === 'ask' ? '' : 'leise'}">${symbol(z.emoji, z.art)}<span>${esc(ohneEmoji(z.text))}</span></p>`).join('')}
+      <div class="zeile abstand">
+        ${ocUnfertig ? `<button class="knopf" type="button" data-tun="ocr-laden">${esc(t(oc.vorhanden || oc.angefangen ? 'web.btn.bn_finish' : 'web.btn.ocr_pull'))}</button>` : ''}
+        ${oc.vorhanden || oc.angefangen ? `<button class="knopf zweit klein-knopf" type="button" data-tun="ocr-entfernen" data-mb="${esc(oc.mb)}">${esc(t('web.btn.bn_remove'))}</button>` : ''}
+      </div>
+      ${oc.vorhanden ? `<div class="feld abstand"><span>${esc(t('web.ocr.use'))}</span>${schalter('ocr-schalten', [[true, 'nx.on'], [false, 'nx.off']], oc.an)}</div>` : ''}</section>`;
     const checks = S.check ? `<table class="liste"><tbody>${S.check.map((c) => `<tr><td>${P.sprite(c.status === 'ok' ? 'haken' : c.status === 'warn' ? 'warnung' : 'kreuz', 'symbol')}<span class="sr-only">${esc(c.status)}</span></td>
       <td><b>${esc(c.titel)}</b></td><td class="klein">${esc(c.detail)}</td></tr>`).join('')}</tbody></table>` : '';
     return `${seitenKopf('web.nav.workshop', 'web.nav.workshop.k')}
@@ -1089,6 +1108,7 @@
               <small class="leise">${esc(t('web.ws.model_hint'))}</small></form>
           </div></section>` : ''}
         ${beenaraKarte}
+        ${ocrKarte}
         ${ollamaKarte(S.ollama)}
         <section class="karte"><h2>${esc(t('web.ws.access'))}</h2>
           <table class="liste"><tbody>
@@ -1551,6 +1571,27 @@
       if (!await bestaetigen({ titel: t('web.btn.bn_remove'), text: t('web.bb.remove.text', { mb: el.dataset.mb }), ja: t('web.btn.bn_remove'), gefahr: true })) return;
       try { await tun('beenara_big_entfernen'); hinweis({ titel: t('bb.remove.done') }); } catch (e) { fehler(e); }
       await zustandLaden(); seiteZeichnen(true);
+    },
+    // -- Texterkennung (Werkstatt) --
+    'ocr-laden': async () => {
+      // Der Fortschritt hat seinen Platz in der BeeNara-Karte (#lauf) — wie beim Ollama-Download
+      // wandert er für diesen Download in die eigene Karte.
+      const lauf = $('#lauf');
+      const karte = $('#ocr-titel') && $('#ocr-titel').closest('.karte');
+      if (lauf && karte && !S.lauf) karte.appendChild(lauf);
+      const r = await arbeit('ocr_laden');
+      if (r) hinweis(r.ok ? { titel: t('web.toast.ocr.ready'), text: t('web.toast.ocr.ready.text'), art: 'erfolg' }
+        : { titel: t('web.toast.ocr.failed'), text: t('web.toast.bn.failed.text'), art: 'fehler' });
+      seiteZeichnen(true);
+    },
+    'ocr-schalten': async (el) => {
+      try { await tun('ocr_schalten', { an: bool(el.dataset.wert) }); } catch (e) { fehler(e); }
+      seiteZeichnen(true);
+    },
+    'ocr-entfernen': async (el) => {
+      if (!await bestaetigen({ titel: t('web.btn.bn_remove'), text: t('web.ocr.remove.text', { mb: el.dataset.mb }), ja: t('web.btn.bn_remove'), gefahr: true })) return;
+      try { await tun('ocr_entfernen'); hinweis({ titel: t('ocr.remove.done') }); } catch (e) { fehler(e); }
+      seiteZeichnen(true);
     },
     // -- Ollama-Modelle: Sprachmodell und Gedächtnis-Modell (Werkstatt) --
     'om-laden': async (el) => {

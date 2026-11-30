@@ -157,6 +157,9 @@ class AppConfig(BaseModel):
     # beim Start; einmal am Tag fragt sie den Hub nach neueren Versionen (nur Hinweis).
     # 'beenara autoupdate aus' schaltet beides ab.
     beenara_auto_update: bool = True
+    # Texterkennung (OCR) für Scans und Fotos: liest mit, sobald Modelle und Laufzeit da sind
+    # ('ocr laden'); 'ocr aus' schaltet sie ab.
+    ocr: bool = True
 
 
 @dataclass

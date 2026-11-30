@@ -8,6 +8,11 @@ die Erwartungen sind getrackt, die erzeugten Ordner nicht (`.gitignore`).
     python tools/testprojekte.py                 # nach "test projekte/" schreiben
     python tools/testprojekte.py --ziel <pfad>   # woanders hin
     python tools/testprojekte.py --neu           # vorhandene Projekte vorher wegräumen
+    python tools/testprojekte.py --scans <pfad>  # dieselben Dokumente als Scan-PDF und Handyfoto
+
+Die Scans (Bild-PDF ohne Textebene, leicht schief und verrauscht) und Fotos (schräg auf dem Tisch,
+Schatten, warmes Licht) sind für die Texterkennung und BeeNara Big — siehe tools/ocr_messung.py.
+Sie brauchen Pillow und numpy (z. B. aus dem Extra [ocr]).
 
 Die Dokumente tragen **bewusst keine verräterischen Präfixe**: Die Zuordnung muss allein
 über den Inhalt gelingen, sonst misst der Test die Dateinamen statt das Modell.
@@ -330,11 +335,108 @@ def erzeuge(ziel: Path, *, neu: bool = False) -> list[Path]:
     return angelegt
 
 
+def dokumente():
+    """Alle Dokumente der Szenarien: ``(projekt, stem, typ, text)`` — in derselben Reihenfolge und
+    mit denselben Namen wie :func:`erzeuge`."""
+    for projekt, szenario in SZENARIEN.items():
+        i = 0
+        for macher, anzahl in szenario["dokumente"]:
+            for _ in range(anzahl):
+                name, text = macher(i)
+                yield projekt, Path(name).stem, macher.__name__, text
+                i += 1
+
+
+# --------------------------------------------------------------------------- #
+#  Scans und Fotos
+# --------------------------------------------------------------------------- #
+SCAN_DPI = 200
+SCHRIFTEN = ("arial.ttf", "times.ttf", "cour.ttf", "DejaVuSans.ttf", "DejaVuSerif.ttf",
+             "DejaVuSansMono.ttf", "Arial.ttf", "Times New Roman.ttf", "Courier New.ttf")
+
+
+def _schrift(nr: int, groesse: int):
+    from PIL import ImageFont
+    kandidaten = SCHRIFTEN[nr % 3::3] + SCHRIFTEN
+    for name in kandidaten:
+        try:
+            return ImageFont.truetype(name, groesse)
+        except OSError:
+            continue
+    return ImageFont.load_default(size=groesse)
+
+
+def _seite(text: str, nr: int):
+    from PIL import Image, ImageDraw
+    a4 = (int(8.27 * SCAN_DPI), int(11.69 * SCAN_DPI))
+    img = Image.new("L", a4, 250)
+    d = ImageDraw.Draw(img)
+    groesse = int(11 / 72 * SCAN_DPI)
+    font = _schrift(nr, groesse)
+    y = int(0.9 * SCAN_DPI)
+    for zeile in text.splitlines():
+        d.text((int(0.9 * SCAN_DPI), y), zeile, fill=20, font=font)
+        y += int(groesse * 1.45)
+    return img
+
+
+def _scan(img, rnd):
+    import numpy as np
+    from PIL import Image, ImageFilter
+    img = img.rotate(rnd.uniform(-1.2, 1.2), resample=Image.BICUBIC, fillcolor=245)
+    img = img.filter(ImageFilter.GaussianBlur(0.6))
+    a = np.asarray(img, dtype=np.float32)
+    a += np.random.default_rng(rnd.randrange(1 << 30)).normal(0, 9, a.shape)
+    return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
+
+
+def _foto(img, rnd):
+    import numpy as np
+    from PIL import Image, ImageFilter
+    w, h = img.size
+    dx, dy = int(w * rnd.uniform(0.02, 0.05)), int(h * rnd.uniform(0.01, 0.03))
+    tisch = Image.new("L", (int(w * 1.08), int(h * 1.06)), 120)
+    tisch.paste(img, (int(w * 0.04), int(h * 0.03)))
+    W, H = tisch.size
+    tisch = tisch.transform((W, H), Image.QUAD, (dx, dy, -dx // 2, H - dy, W + dx // 2, H, W - dx, 0),
+                            resample=Image.BICUBIC, fillcolor=120)
+    a = np.asarray(tisch, dtype=np.float32)
+    yy, xx = np.mgrid[0:H, 0:W]
+    a = a * (0.75 + 0.25 * (xx / W * rnd.uniform(0.5, 1) + yy / H * rnd.uniform(0.3, 1)) / 2)
+    a += np.random.default_rng(rnd.randrange(1 << 30)).normal(0, 6, a.shape)
+    rgb = np.stack([a, a * 0.97, a * 0.9], -1)
+    out = Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8), "RGB")
+    breite = rnd.randint(1100, 1400)
+    return out.resize((breite, int(breite * H / W)), Image.LANCZOS).filter(ImageFilter.GaussianBlur(0.5))
+
+
+def scans(ziel: Path) -> int:
+    """Jedes Dokument als ``<stem>.scan.pdf`` (Bild-PDF ohne Textebene) und ``<stem>.foto.jpg`` —
+    deterministisch, ein fester Zufall je Dokument."""
+    import random
+    n = 0
+    for projekt, stem, _typ, text in dokumente():
+        (ziel / projekt).mkdir(parents=True, exist_ok=True)
+        rnd = random.Random(f"{projekt}/{stem}")
+        roh = _seite(text, rnd.randrange(3))              # Schrift: Arial, Times oder Courier
+        _scan(roh, rnd).save(ziel / projekt / f"{stem}.scan.pdf", "PDF", resolution=SCAN_DPI, quality=70)
+        _foto(roh, rnd).save(ziel / projekt / f"{stem}.foto.jpg", quality=62)
+        n += 2
+    return n
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--ziel", default="test projekte", help="Zielordner (Default: 'test projekte')")
     ap.add_argument("--neu", action="store_true", help="vorhandene Szenario-Ordner vorher löschen")
+    ap.add_argument("--scans", metavar="PFAD", help="die Dokumente als Scans und Fotos hierhin rendern")
     args = ap.parse_args()
+
+    if args.scans:
+        ziel = Path(args.scans).expanduser().resolve()
+        print(f"\nScans und Fotos -> {ziel}")
+        print(f"{scans(ziel)} Datei(en) gerendert.\n")
+        return 0
 
     ziel = Path(args.ziel).expanduser().resolve()
     print(f"\nTestprojekte -> {ziel}\n")

@@ -10,7 +10,8 @@ keinen Code vom Hub. Abweichungen vom Original:
 * ``from_pretrained`` fehlt; das Herunterladen übernimmt :mod:`pollysort.beenara_big`, und das
   Basismodell kommt aus dem lokalen Ordner (``base=``), nie still aus dem Netz.
 * :meth:`BeeNaraBig.decide` liefert eine :class:`~pollysort.beenara_laufzeit.Decision` wie das
-  kleine BeeNara — so entscheidet :mod:`pollysort.entscheidung` mit beiden gleich.
+  kleine BeeNara — so entscheidet :mod:`pollysort.entscheidung` mit beiden gleich. Seitenbilder
+  reicht es an ``suggest`` durch (seit 2026-11-30, für Scans und Fotos).
 * Ein Schloss reiht parallele Aufrufe (Ultra Swarm): das Modell merkt sich zwischen zwei
   Aufrufen Zustand (``rope_deltas``), und auf einer GPU bringt Parallelität nichts.
 """
@@ -259,11 +260,14 @@ class BeeNaraBig:
                           category=best if sure else None, ask=not sure, truncated_tokens=cut)
 
     def decide(self, text: str, categories: list[str], *, descriptions: dict[str, str] | None = None,
-               language: str = "de", question: str | None = None, rule: str = "risk") -> Decision:
+               language: str = "de", question: str | None = None, rule: str = "risk",
+               images=None) -> Decision:
         """Wie ``BeeNara.decide``: ``category`` nur, wenn eine Risiko-Schwelle das erlaubt — in
         v0.5 bei 3 bis 49 Ordnern, darüber nie (dann ``ask``). ``rule`` ist der Gleichförmigkeit
-        halber da; Big kennt nur die Risiko-Regel."""
-        s = self.suggest(text, categories, descriptions=descriptions, language=language, question=question)
+        halber da; Big kennt nur die Risiko-Regel. ``images``: Seitenbilder wie bei ``suggest``
+        (PollySort reicht sie bei Scans und Fotos durch)."""
+        s = self.suggest(text, categories, descriptions=descriptions, language=language, question=question,
+                         images=images)
         best = max(s.distribution, key=s.distribution.get)
         return Decision(category=s.category, confidence=s.distribution[best], ask=s.ask,
                         distribution=s.distribution, prediction_set=[f for f, _ in s.suggestions])

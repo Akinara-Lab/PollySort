@@ -9,6 +9,36 @@ sichtbar ist der Produktname PollySort.
 
 ## [Unveröffentlicht]
 
+### Texterkennung (OCR) für Scans und Fotos
+- **Neu: PollySort liest gescannte PDFs und Fotos.** Bisher hatten sie keinen lokalen Text: Im
+  Modus Lokal wurde ein Scan zur Rückfrage („Analyse abgelehnt“), ein Foto ging als Bild an das
+  Sprachmodell, und Gedächtnis, BeeNara und BeeNara Big sahen beide nie. Jetzt liest die
+  Texterkennung die ersten drei Seiten, und alles, was Text braucht, bekommt ihn.
+- **RapidOCR auf der CPU**, auf allen Systemen gleich (PaddleOCR PP-OCRv6, Apache-2.0). Die drei
+  Modelle (ca. 32 MB) lädt PollySort selbst, fest auf RapidOCR v3.10.0 und mit Prüfsumme; RapidOCR
+  lädt nichts nach. **Werkstatt → Texterkennung → Herunterladen** oder `ocr laden` in der Konsole
+  (`pollysort-cli ocr pull`) holt Modelle und Laufzeit (Extra `[ocr]`). `ocr aus` schaltet sie ab.
+- Ein PDF gilt als Scan, wenn seine ersten Seiten zusammen weniger als 20 Zeichen Textebene haben.
+  Jede Datei wird nur einmal gelesen, auch wenn Vorschau, Anwenden, BeeNara und Nacherfassung sie
+  nacheinander brauchen. Eine unlesbare Datei hält den Lauf nicht an; der Stand nennt sie.
+
+### BeeNara Big sieht bei Scans und Fotos die Seite
+- Big ist mit Seitenbildern trainiert (Briefkopf, Logo, Layout), bekam in PollySort aber nie eines.
+  Bei Scans und Fotos bekommt es jetzt zum erkannten Text die erste Seite als Bild — auf der
+  Grafikkarte; auf der CPU bliebe es bei Minuten je Bild, dort entscheidet es weiter nur nach Text.
+- **Gemessen** auf den 70 Testdokumenten als Scan und Handyfoto: Mit Seitenbild sortiert Big bei
+  12 Ordnern 67–70 % selbst ein (nur OCR-Text: 53 %), bei 30 Ordnern 49–51 % (43–44 %), bei 3–6
+  Ordnern alle — keines davon falsch; den richtigen Ordner hatte es immer vorn. Vorher wurde Big
+  für Scans und Fotos nie gefragt. Ende zu Ende im Sparmodus (6 Ordner, 44 Scans und Fotos):
+  vorher 44 Rückfragen ohne Vorschlag, jetzt 44 richtig selbst einsortiert, ca. 3 s je Datei.
+- Die OCR selbst (PP-OCRv6 small): 5,6–7,6 % Zeichenfehler, fast nur in Trennlinien und
+  Spaltenabständen; Wörter mit Umlaut zu 98–100 % richtig; 2,5–2,8 s je Seite auf einem Laptop.
+  Das mittlere Modell war nicht genauer, aber dreimal so langsam.
+- Der Text zu BeeNara Big in der Werkstatt war veraltet („nie automatisch“); seit v0.5 sortiert es
+  bei 3 bis 49 Ordnern selbst ein.
+- `tools/testprojekte.py --scans` rendert die 70 Testdokumente als Scan-PDF und Handyfoto,
+  `tools/ocr_messung.py` misst Big darauf.
+
 ### Flugbrett: Feinschliff
 - **Werkstatt, BeeNara:** „Entfernen“ steht in der Aktionszeile unter dem Status (wie bei
   BeeNara Big) statt schief neben dem Schalter „Beim Sortieren“.

@@ -548,6 +548,29 @@ def doctor(hive: str | None = typer.Option(None, "--hive")):
     raise typer.Exit(worst)
 
 
+@app.command("ocr")
+def ocr_cmd(aktion: str = typer.Argument("status", help="status | pull | on | off")):
+    """Texterkennung für Scans und Fotos: Stand zeigen, Modelle und Laufzeit laden, an- oder
+    ausschalten. Exit 0 = sie ist bereit (bzw. der Schalter ist gesetzt)."""
+    con = _con()
+    from . import ocr
+    a = aktion.strip().lower()
+    if a in ("pull", "laden", "download", "update"):
+        raise typer.Exit(0 if ocr.einrichten(con) else 1)
+    cfg = config.load_config()
+    if a in ("on", "an", "off", "aus"):
+        cfg.ocr = a in ("on", "an")
+        config.save_config(cfg)
+        con.honey(i18n.t("ocr.set.on" if cfg.ocr else "ocr.set.off"), "🔍")
+        raise typer.Exit(0)
+    if a not in ("status", ""):
+        con.error("pollysort-cli ocr <status|pull|on|off>")
+        raise typer.Exit(2)
+    for art, emoji, text in ocr.bericht(cfg):
+        getattr(con, art)(text, emoji)
+    raise typer.Exit(0 if ocr.warum_nicht(cfg) is None else 1)
+
+
 @app.command("beenara")
 def beenara_cmd(aktion: str = typer.Argument("status", help="status | pull | big | modell | autoupdate"),
                 wert: str = typer.Argument("", help="big: status | pull · modell: auto | klein | big · "
