@@ -232,6 +232,60 @@ def test_unsicher_bleibt_liegen_mit_vorschlag(tmp_path):
     assert _zeile(ctx, "u.txt")["kategorie"] == "kontoauszuege", "Favorit als Vorschlag"
 
 
+class UnsicherBee(FakeBee):
+    """Unter der Risiko-Schwelle, mit festem Favoriten (``NONE``: „keiner passt“ vorn)."""
+
+    def __init__(self, favorit: str):
+        super().__init__()
+        self.favorit = favorit
+
+    def decide(self, text: str, kategorien: list[str], *, language: str = "de", **kw):
+        self.calls.append((text, list(kategorien), language))
+        dist = {k: 0.05 for k in kategorien} | {NONE: 0.05, self.favorit: 0.7}
+        return Decision(None, 0.7, True, dist, [self.favorit])
+
+
+def test_unsicher_aber_einig_mit_der_heuristik(tmp_path):
+    """Zustimmung: BeeNara ist unsicher, wählt aber denselben Ordner wie die Heuristik — dann
+    entscheidet der bisherige Weg, wie ohne BeeNara (gut benannte Scans blieben sonst liegen)."""
+    hive = tmp_path / "hive"
+    bee = UnsicherBee("rechnungen")
+    ctx = _ctx(hive, OfflineClient(CATS), bee=bee)
+    _datei(hive, "r.txt", RECHNUNG.format(i=1))
+    s = run_cycle(ctx, mode="move")
+    assert (hive / "Rechnungen" / "r.txt").exists()
+    assert len(bee.calls) == 1 and s.quellen == {"analyse": 1}
+
+
+def test_unsicher_und_uneinig_bleibt_rueckfrage(tmp_path):
+    hive = tmp_path / "hive"
+    ctx = _ctx(hive, OfflineClient(CATS), bee=UnsicherBee("spesen"))
+    _datei(hive, "r.txt", RECHNUNG.format(i=1))
+    s = run_cycle(ctx, mode="move")
+    assert s.needs_review == 1 and (hive / "r.txt").exists()
+    assert _zeile(ctx, "r.txt")["kategorie"] == "spesen" and s.quellen == {"beenara": 1}
+
+
+def test_keiner_passt_bleibt_ein_veto(tmp_path):
+    """„Keiner passt“ ist keine Zustimmung, auch wenn die Heuristik einen Ordner sähe."""
+    hive = tmp_path / "hive"
+    ctx = _ctx(hive, OfflineClient(CATS), bee=UnsicherBee(NONE))
+    _datei(hive, "r.txt", RECHNUNG.format(i=1))
+    s = run_cycle(ctx, mode="move")
+    assert s.needs_review == 1 and (hive / "r.txt").exists()
+    assert _zeile(ctx, "r.txt")["kategorie"] == "_unassigned"
+
+
+def test_zustimmung_nur_im_unsicheren_fall():
+    """Sicher → BeeNara entscheidet selbst; ohne Zustimmung → Favorit als Rückfrage."""
+    assert entscheidung.beenara_waehlen(FakeBee(), RECHNUNG, CATS, {},
+                                        zustimmung="rechnungen") == ("rechnungen", 0.99)
+    assert entscheidung.beenara_waehlen(UnsicherBee("rechnungen"), RECHNUNG, CATS, {},
+                                        zustimmung="rechnungen") is None
+    kat, conf = entscheidung.beenara_waehlen(UnsicherBee("rechnungen"), RECHNUNG, CATS, {})
+    assert kat == "rechnungen" and conf <= 0.55
+
+
 def test_wachstafel_regel_schlaegt_beenara(tmp_path):
     hive = tmp_path / "hive"
     bee = FakeBee()
