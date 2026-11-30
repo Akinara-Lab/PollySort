@@ -34,6 +34,14 @@ sichtbar ist der Produktname PollySort.
 - Die OCR selbst (PP-OCRv6 small): 5,6–7,6 % Zeichenfehler, fast nur in Trennlinien und
   Spaltenabständen; Wörter mit Umlaut zu 98–100 % richtig; 2,5–2,8 s je Seite auf einem Laptop.
   Das mittlere Modell war nicht genauer, aber dreimal so langsam.
+- **Zustimmung im Sparmodus:** Ist BeeNara (klein oder Big) unsicher, schlägt aber denselben
+  Ordner vor wie die Heuristik, entscheidet der bisherige Weg — wie ohne BeeNara. Vorher machte
+  ein unsicheres BeeNara daraus eine Rückfrage, auch wo der Dateiname schon gereicht hätte. Sagt
+  BeeNara „keiner passt“ oder einen anderen Ordner, bleibt es bei der Rückfrage; auch eine
+  Korrektur im Gedächtnis bremst weiter. Gemessen an Kopien echter, schon einsortierter Dokumente
+  (35 Dateien, davon 22 simulierte Scans und Fotos, 12 Ordner): ohne die Regel 0 selbst
+  einsortiert, mit ihr 12, alle richtig. Big allein ist auf echten Dokumenten deutlich unsicherer
+  als auf den Testprojekten (richtige Rechnungen 0,64–0,88, Schwelle bei 10–24 Ordnern 0,965).
 - Der Text zu BeeNara Big in der Werkstatt war veraltet („nie automatisch“); seit v0.5 sortiert es
   bei 3 bis 49 Ordnern selbst ein.
 - `tools/testprojekte.py --scans` rendert die 70 Testdokumente als Scan-PDF und Handyfoto,

@@ -40,17 +40,19 @@ def _eigene_config(tmp_path, monkeypatch):
 
 
 class FakeBig:
-    """Wie BeeNara Big: 3–500 Ordner, langer Text, immer nur ein Vorschlag."""
+    """Wie BeeNara Big: 3–500 Ordner, langer Text, immer nur ein Vorschlag. ``favorit``: der Ordner,
+    den es für Rechnungen vorschlägt (ein anderer als der der Heuristik → keine Zustimmung)."""
 
     ordner_bereich = (3, 500)
     text_zeichen = 12_000
 
-    def __init__(self):
+    def __init__(self, favorit: str = "rechnungen"):
         self.calls: list[tuple[str, list[str]]] = []
+        self.favorit = favorit
 
     def decide(self, text, kategorien, *, language="de", **_kw):
         self.calls.append((text, list(kategorien)))
-        favorit = "rechnungen" if "rechnung" in text.lower() and "rechnungen" in kategorien else NONE
+        favorit = self.favorit if "rechnung" in text.lower() and self.favorit in kategorien else NONE
         rest = 0.2 / len(kategorien)
         dist = {k: rest for k in kategorien} | {NONE: 0.0}
         dist[favorit] = 0.8
@@ -106,12 +108,14 @@ def test_behutsam_reicht_bereich_und_textlaenge_durch():
     assert not hasattr(pipeline._Behutsam(object(), BeeConsole(quiet=True)), "ordner_bereich")
 
 
-def _bereit(monkeypatch, *, klein=True, big=True):
+def _bereit(monkeypatch, *, klein=True, big=True, favorit="ordner_07"):
+    """Beide Modelle „geladen“. Big schlägt für Rechnungen ``favorit`` vor — Standard ist ein
+    anderer Ordner als der der Heuristik, damit sein Vorschlag eine Rückfrage bleibt."""
     geoeffnet: list[str] = []
     monkeypatch.setattr(beenara, "warum_nicht", lambda _c: None if klein else "modell")
     monkeypatch.setattr(beenara_big, "warum_nicht", lambda _c: None if big else "modell")
     monkeypatch.setattr(beenara, "oeffnen", lambda: geoeffnet.append("klein") or object())
-    monkeypatch.setattr(beenara_big, "oeffnen", lambda: geoeffnet.append("big") or FakeBig())
+    monkeypatch.setattr(beenara_big, "oeffnen", lambda: geoeffnet.append("big") or FakeBig(favorit))
     return geoeffnet
 
 
@@ -122,12 +126,24 @@ def test_sortierlauf_oeffnet_big_bei_vielen_ordnern(tmp_path, monkeypatch):
     _datei(hive, "r.txt", RECHNUNG.format(i=1))
     s = run_cycle(ctx, mode="move")
     assert geoeffnet == ["big"]
-    assert s.quellen == {"beenara": 1} and s.needs_review == 1, "Big sortiert nie selbst"
+    assert s.quellen == {"beenara": 1} and s.needs_review == 1, "ein unsicheres Big fragt nach"
+
+
+def test_big_unsicher_aber_einig_mit_der_heuristik(tmp_path, monkeypatch):
+    """Zustimmung (2026-11-30): Big ist unsicher, schlägt aber denselben Ordner vor wie die
+    Heuristik — dann entscheidet der bisherige Weg, und die Datei wandert wie ohne Big."""
+    geoeffnet = _bereit(monkeypatch, favorit="rechnungen")
+    hive = tmp_path / "hive"
+    ctx = _ctx(hive, OfflineClient(VIELE), kats=VIELE)
+    _datei(hive, "r.txt", RECHNUNG.format(i=1))
+    s = run_cycle(ctx, mode="move")
+    assert geoeffnet == ["big"] and s.quellen == {"analyse": 1}
+    assert (hive / "Rechnungen" / "r.txt").exists()
 
 
 def test_big_steht_im_katalog_als_beenara_big_und_im_gedaechtnis_als_unsicher(tmp_path, monkeypatch):
     """Feldmessung (2026-10-20): Der Katalog unterscheidet die beiden Modelle, die Lauf-
-    Zusammenfassung zählt beide als BeeNara. Big-Vorschläge sind immer Rückfragen — im
+    Zusammenfassung zählt beide als BeeNara. Unsichere Big-Vorschläge sind Rückfragen — im
     Gedächtnis also unsicher."""
     _bereit(monkeypatch)
     hive = tmp_path / "hive"
@@ -136,7 +152,7 @@ def test_big_steht_im_katalog_als_beenara_big_und_im_gedaechtnis_als_unsicher(tm
     s = run_cycle(ctx, mode="move")
     zeile = ctx.store.query()[0]
     assert zeile["quelle"] == "beenara-big" and s.plan[0]["quelle"] == "beenara"
-    assert ctx.mind.herkuenfte() == {zeile["id"]: ("rechnungen", "unsicher")}
+    assert ctx.mind.herkuenfte() == {zeile["id"]: ("ordner_07", "unsicher")}
 
 
 def test_sortierlauf_nimmt_bei_wenigen_ordnern_das_kleine(tmp_path, monkeypatch):

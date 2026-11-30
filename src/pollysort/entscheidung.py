@@ -195,14 +195,19 @@ def seitenbild_fuer(bee, f):
 def beenara_waehlen(bee, text: str, kategorien: list[str], beste: dict[str, float], *,
                     sprache: str = "de",
                     belastbar: dict[str, float] | None = None,
-                    bild=None) -> tuple[str, float] | None:
+                    bild=None, zustimmung: str | None = None) -> tuple[str, float] | None:
     """Stufe B mit BeeNara: ``(kategorie, konfidenz)`` oder ``None`` (trägt hier nicht).
 
     * sicher (Regel :data:`BEENARA_REGEL`: Konfidenz über der Risiko-Schwelle) → dieser Ordner
       mit seiner kalibrierten Wahrscheinlichkeit; widerspricht das Gedächtnis deutlich,
       gedeckelt wie im Assigner (:func:`gedeckelt`).
     * „keiner passt" vorn → ``_unassigned`` mit 0 → Rückfrage.
-    * unsicher zwischen Ordnern → Favorit als Vorschlag, gedeckelt → Rückfrage.
+    * unsicher zwischen Ordnern → Favorit als Vorschlag, gedeckelt → Rückfrage — außer der Favorit
+      ist ``zustimmung`` (der Ordner, den der bisherige Weg gewählt hat): Dann ``None``, und der
+      bisherige Weg entscheidet wie vor BeeNara. So blockiert ein unsicheres BeeNara keine
+      Entscheidung, in der es mit dem bisherigen Weg übereinstimmt (Sparmodus, seit 2026-11-30:
+      gut benannte Scans wurden sonst zur Rückfrage, die die Dateinamen-Heuristik vorher selbst
+      einsortiert hatte). Widerspricht es, oder sagt es „keiner passt“, bleibt es bei der Rückfrage.
 
     ``beste``/``belastbar``: die Nähe je Kategorie über alle bzw. nur über belastbare Einträge
     (:class:`Naehe`). ``bee.decide`` darf ``None`` liefern (ausgefallen, siehe pipeline); dann
@@ -231,6 +236,8 @@ def beenara_waehlen(bee, text: str, kategorien: list[str], beste: dict[str, floa
     favorit = max(d.distribution, key=d.distribution.get)
     if favorit == NONE:
         return "_unassigned", 0.0
+    if zustimmung and favorit.strip().lower() == zustimmung.strip().lower():
+        return None
     return favorit.strip().lower(), round(min(d.confidence, CONFLICT), 4)
 
 
@@ -511,8 +518,10 @@ def spar_mit_beenara(bee, client, f, vorab: Vorab, *, kategorien: list[str], ged
 
     Titel, Zusammenfassung und Stichworte bleiben die der Heuristik (Sparmodus heißt: keine
     KI-Texte). Unverändert zurück kommt ``vorab``, wenn eine gelernte Wachstafel-Regel trifft
-    (sie schlägt hier wie bisher alles), wenn es keinen lokalen Text gibt oder wenn BeeNara
-    nicht trägt. Das Gedächtnis darf widersprechen — so wirken Korrekturen des Nutzers weiter.
+    (sie schlägt hier wie bisher alles), wenn es keinen lokalen Text gibt, wenn BeeNara nicht
+    trägt — oder wenn BeeNara unsicher ist, sein Favorit aber der Ordner der Heuristik (Zustimmung,
+    siehe :func:`beenara_waehlen`): Dann entscheiden Heuristik und Assigner wie ohne BeeNara. Das
+    Gedächtnis darf widersprechen — so wirken Korrekturen des Nutzers weiter.
     """
     from .extractor import gedaechtnis_text, volltext
     from .llm.client import _apply_wachstafel
@@ -530,8 +539,10 @@ def spar_mit_beenara(bee, client, f, vorab: Vorab, *, kategorien: list[str], ged
         return vorab
     vec = client.embed(gedaechtnis_text(client, f.path, embedding_text_for(vorab.analysis)))
     n = gedaechtnis.naehe(vec)
+    heuristik = (vorab.analysis.kategorie or "").strip().lower()
     wahl = beenara_waehlen(bee, text.strip(), kategorien, n.alle, sprache=sprache,
-                           belastbar=n.belastbar, bild=lambda: seitenbild_fuer(bee, f))
+                           belastbar=n.belastbar, bild=lambda: seitenbild_fuer(bee, f),
+                           zustimmung=heuristik if heuristik not in ("", "_unassigned") else None)
     if wahl is None:
         return vorab
     kat, conf = wahl
