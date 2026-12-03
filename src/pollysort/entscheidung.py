@@ -78,7 +78,7 @@ BEENARA_ENDE = 0.3
 BEENARA_REGEL = "risk"
 #: BeeNara Big (:mod:`pollysort.beenara_big`) ist auf 3–300 Ordner trainiert, in 5 % der
 #: Aufgaben bis 500. Selbst einsortiert wird nur mit Risiko-Schwelle — wo, steht in seiner
-#: Kalibrierung (v0.5 bei 3–49 Ordnern, v0.4 bei 3–9, v0.3 nirgends); darüber macht es Vorschläge.
+#: Kalibrierung (v0.6 bei 3–199 Ordnern, v0.5 bei 3–49, v0.4 bei 3–9); darüber macht es Vorschläge.
 BIG_MIN, BIG_MAX = 3, 500
 #: Werte der Einstellung ``beenara_modell``: welches Modell sortiert, wenn beide da sind.
 MODELLE = ("auto", "klein", "big")
@@ -92,8 +92,9 @@ SAMMELORDNER = frozenset({"sonstiges", "sonstige", "diverses", "diverse", "versc
 #: Ordner-Steckbriefe (hf/V0.6-IDEEN.txt Abschnitt 7, P1; Niks „Ja, einbauen“ vom 2026-12-03): BeeNara
 #: liest zu jedem Ordner, was schon darin liegt — „rechnungen — rechnung, akinara, …“ — und sieht so die
 #: Konvention des Nutzers (Typ ↔ Thema), ohne neu trainiert zu werden. Gemessen auf Niks echten
-#: Dokumenten (Prüfstein 2026-12-03): Big v0.6 mit Steckbrief 13–16 von 35 selbst einsortiert, 0 falsch,
-#: ohne 0; Big v0.5 bei 6 Ordnern 14 statt 10 selbst einsortiert und 0 statt 6 falsch.
+#: Dokumenten (Prüfstein 2026-12-03, mit diesem Rezept): Big v0.6 mit Steckbrief 17–20 von 35 selbst
+#: einsortiert (12 bzw. 6 Ordner), 0 falsch, ohne 0; Big v0.5 bei 6 Ordnern 16 statt 10 selbst
+#: einsortiert und 0 statt 6 falsch.
 #: Je Dokument zählen die ersten :data:`STECKBRIEF_JE_DOKUMENT` aussagekräftigen Wörter
 #: (``heuristics.keywords``: Briefkopf, Empfänger, Art des Schreibens), je Ordner die
 #: :data:`STECKBRIEF_WORTE`, die in den meisten seiner Dokumente stehen — nur aus belastbaren Einträgen
@@ -193,7 +194,7 @@ def beenara_modell_fuer(modus: str, n: int, *, klein_bereit: bool, big_bereit: b
     """Welches BeeNara bei ``n`` Ordnern entscheidet: ``klein`` · ``big`` · ``None`` (keins).
 
     ``auto`` (Standard): das kleine BeeNara für 3–9 Ordner — dort sortiert es selbst; sonst
-    Big bis 500 Ordner, das bis 49 Ordner selbst einsortiert und darüber vorschlägt. ``klein``
+    Big bis 500 Ordner, das bis 199 Ordner selbst einsortiert und darüber vorschlägt. ``klein``
     und ``big`` erzwingen ein Modell; außerhalb seines Bereichs entscheidet dann der bisherige
     Weg. Ist Big nicht geladen, ist ``auto`` genau das Verhalten vor Big."""
     klein = klein_bereit and BEENARA_MIN <= n <= BEENARA_MAX

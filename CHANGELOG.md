@@ -10,6 +10,13 @@ sichtbar ist der Produktname PollySort.
 ## [Unveröffentlicht]
 
 ### Sammelordner und BeeNara v0.6
+- **BeeNara Big v0.6** (Hugging Face, Tag `v0.6`, Commit `76328b5`): rechnet mit 16 statt 24
+  Schichten — etwa 20 % schneller auf der Grafikkarte, 30 % auf der CPU, weniger Grafikspeicher —
+  und sortiert bei 3 bis 199 Ordnern selbst ein (bisher 3–49). Auf echten, schon abgelegten
+  Dokumenten deutlich besser als v0.5 (31 statt 24 von 35 mit dem richtigen Ordner vorn, keins statt
+  6 falsch einsortiert); auf den synthetischen Testaufgaben etwas dahinter: bei 3–9 Ordnern sortiert
+  es 54 % statt 72 % selbst ein und erkennt „keiner passt“ in 80 % statt 86 % der Fälle. Wer Big schon
+  hat, lädt nur 122 MB nach; das Basismodell bleibt dasselbe.
 - **„Sonstiges“ ist jetzt ein echtes Ziel.** Sagt BeeNara (klein oder Big) „keiner passt“ und das
   Projekt hat genau einen Sammelordner (Sonstiges, Diverses, Verschiedenes, Misc, Other …, auch mit
   Nummer davor wie `99_Sonstiges`), kommt das Dokument dorthin: selbst einsortiert, wenn BeeNara
@@ -32,8 +39,8 @@ sichtbar ist der Produktname PollySort.
   laden wie bisher.
 - **Wie weit Big selbst einsortiert, liest die Werkstatt jetzt aus dem geladenen Modell** statt
   „3 bis 49 Ordner“ fest im Text.
-- **Das kleine BeeNara liest so viel Text, wie sein Modell kann** (`max_tokens` in der Kalibrierung,
-  ab v0.6: 2048 Token statt 512); ältere Modelle bleiben bei 3000 Zeichen.
+- **Das kleine BeeNara liest so viel Text, wie sein Modell kann** (`max_tokens` in der Kalibrierung);
+  Modelle ohne diese Angabe, auch das ausgelieferte v0.4, bleiben bei 3000 Zeichen.
 
 ### Texterkennung (OCR) für Scans und Fotos
 - **Neu: PollySort liest gescannte PDFs und Fotos.** Bisher hatten sie keinen lokalen Text: Im

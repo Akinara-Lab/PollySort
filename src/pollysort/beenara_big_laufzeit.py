@@ -3,7 +3,9 @@
 Kopie von ``beenara_big.py`` aus https://huggingface.co/Kwokou/BeeNara-Big (v0.3; geprüft am
 2026-10-08: auf denselben Eingaben bitgleich mit dem Trainingscode, CPU fp32; v0.4 am 2026-10-27:
 Buckets aus der Kalibrierdatei, auf CPU dieselbe Wahl wie die GPU-Bewertung; v0.5 am 2026-11-15:
-23 Eingaben mit 6 bis 30 Ordnern, CPU fp32, Logits bitgleich mit dem Hub-Lader). Änderungen gehören
+23 Eingaben mit 6 bis 30 Ordnern, CPU fp32, Logits bitgleich mit dem Hub-Lader; v0.6 am 2026-12-03,
+16 Schichten: 12 Eingaben mit 5 bis 30 Ordnern, zwei mit Beschreibungen, CPU fp32, Wahrscheinlichkeiten
+bitgleich mit dem Hub-Lader). Änderungen gehören
 zuerst dorthin, mit Paritätstest, und werden dann hierher übernommen. PollySort lädt bewusst
 keinen Code vom Hub. Abweichungen vom Original:
 
@@ -287,7 +289,7 @@ class BeeNaraBig:
                language: str = "de", question: str | None = None, rule: str = "risk",
                images=None) -> Decision:
         """Wie ``BeeNara.decide``: ``category`` nur, wenn eine Risiko-Schwelle das erlaubt — wo,
-        steht in der Kalibrierung (v0.5: 3 bis 49 Ordner); sonst ``ask``. ``rule`` ist der Gleichförmigkeit
+        steht in der Kalibrierung (v0.6: 3 bis 199 Ordner); sonst ``ask``. ``rule`` ist der Gleichförmigkeit
         halber da; Big kennt nur die Risiko-Regel. ``images``: Seitenbilder wie bei ``suggest``
         (PollySort reicht sie bei Scans und Fotos durch)."""
         s = self.suggest(text, categories, descriptions=descriptions, language=language, question=question,

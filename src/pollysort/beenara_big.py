@@ -1,16 +1,16 @@
 """BeeNara Big — das große Entscheider-Modell für ganze Ordnerbäume: holen, prüfen, öffnen.
 
-BeeNara Big (https://huggingface.co/Kwokou/BeeNara-Big, v0.5) liest den ganzen Ordnerbaum — 3 bis
+BeeNara Big (https://huggingface.co/Kwokou/BeeNara-Big, v0.6) liest den ganzen Ordnerbaum — 3 bis
 etwa 300 Ordner, trainiert bis 500 — und schlägt den passenden Ordner vor. Es ist Qwen3.5-2B-Base
-mit LoRA und einem kleinen Entscheidungskopf und braucht eine NVIDIA-GPU mit mindestens 8 GB. Selbst
-einsortieren darf es nur, wo seine Kalibrierung eine Risiko-Schwelle hat — in v0.5 bei 3 bis 49
-Ordnern (:func:`automatisch_bis` liest es aus dem geladenen Modell); sonst wird, was Big
-entscheidet, eine Rückfrage mit seinem Favoriten.
+(ab v0.6 nur die ersten 16 der 24 Schichten) mit LoRA und einem kleinen Entscheidungskopf und braucht
+eine NVIDIA-GPU mit mindestens 8 GB. Selbst einsortieren darf es nur, wo seine Kalibrierung eine
+Risiko-Schwelle hat — in v0.6 bei 3 bis 199 Ordnern (:func:`automatisch_bis` liest es aus dem
+geladenen Modell); sonst wird, was Big entscheidet, eine Rückfrage mit seinem Favoriten.
 
 Zwei Teile, beide auf festem Commit und mit Prüfsumme geladen — dieselbe Logik wie BeeNara
 (:func:`pollysort.beenara.laden_quelle`):
 
-* der Big-Teil (LoRA, Kopf, Kalibrierung, Tokenizer, ~164 MB) aus :func:`quelle_big`,
+* der Big-Teil (LoRA, Kopf, Kalibrierung, Tokenizer, ~122 MB) aus :func:`quelle_big`,
 * das Basismodell Qwen3.5-2B-Base (~4,6 GB) aus :func:`quelle_basis` nach ``basis/``.
 
 Ablage: ``~/.pollysort/modelle/BeeNara-Big/``. Die Laufzeit (torch mit CUDA, transformers,
@@ -38,14 +38,16 @@ from . import beenara, config, i18n
 from .beenara import Quelle, Stand, stand_in
 
 REPO = "Kwokou/BeeNara-Big"
-#: BeeNara Big v0.5 (Hub-Commit vom 2026-11-15, Tag ``v0.5``; v0.4 war 575cd42, v0.3 64266f0). v0.5
-#: sortiert bei 3–49 Ordnern selbst ein (v0.4: 3–9), darüber schlägt es vor; die Schwellen und
-#: Buckets stehen in der Kalibrierung.
+#: BeeNara Big v0.6 (Hub-Commit vom 2026-12-03, Tag ``v0.6``; v0.5 war 56f3ea7, v0.4 575cd42,
+#: v0.3 64266f0). v0.6 rechnet mit 16 der 24 Schichten der Basis (``schichten`` in
+#: ``big_config.json``) und sortiert bei 3–199 Ordnern selbst ein (v0.5: 3–49), darüber schlägt es
+#: vor; die Schwellen und Buckets stehen in der Kalibrierung. Paritätstest am 2026-12-03: 12 Eingaben
+#: mit 5 bis 30 Ordnern, CPU fp32, bitgleich mit dem Hub-Lader.
 #: Wer diesen Wert anhebt, prüft vorher die Laufzeit gegen das neue Modell (Paritätstest) — wie bei
 #: BeeNara.
-REVISION = "56f3ea77d2ed5f3b438726c54a688e4ccf2bd9d1"
+REVISION = "76328b55dcebd7c0243bbff2082f2abe2105ea41"
 #: Der Versions-Tag dieses Commits auf dem Hub (siehe :data:`pollysort.beenara.VERSION`).
-VERSION = "v0.5"
+VERSION = "v0.6"
 BASIS_REPO = "Qwen/Qwen3.5-2B-Base"
 #: Genau die Basis, auf der Big trainiert wurde (steht auch in ``big_config.json``).
 BASIS_REVISION = "b1485b2fa6dfa1287294f269f5fb618e03d52d7c"
@@ -65,7 +67,7 @@ PAKETE = ("torch>=2.14", "transformers>=5.17", "peft>=0.21", "safetensors>=0.8",
 _MODULE = ("torch", "transformers", "peft", "safetensors", "tokenizers", "PIL")
 
 #: Für Texte vor jeder Netzanfrage: Big-Teil + Basismodell.
-UNGEFAEHR_MB = 4_720
+UNGEFAEHR_MB = 4_670
 #: So viel Grafikspeicher braucht Big in bf16 bei großen Bäumen (Gewichte 4,6 GB + Aktivierungen).
 MIN_VRAM_MB = 8_000
 #: Ohne passende GPU trotzdem laden (rechnet dann auf der CPU — Sekunden bis Minuten je Dokument).
@@ -128,7 +130,7 @@ def stand() -> StandBig:
 
 def automatisch_bis() -> int | None:
     """Bis zu wie vielen Ordnern das geladene Big selbst einsortiert: die Obergrenze des letzten
-    Buckets mit Risiko-Schwelle, lückenlos ab dem ersten gezählt (v0.5: 49). ``None``: kein Modell,
+    Buckets mit Risiko-Schwelle, lückenlos ab dem ersten gezählt (v0.6: 199, v0.5: 49). ``None``: kein Modell,
     keine Schwelle — oder schon der erste Bucket ohne. Ohne torch, nur die Kalibrierdatei."""
     try:
         cal = json.loads((ordner() / "kalibrierung.json").read_text(encoding="utf-8"))
