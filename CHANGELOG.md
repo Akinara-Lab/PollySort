@@ -9,6 +9,22 @@ sichtbar ist der Produktname PollySort.
 
 ## [Unveröffentlicht]
 
+### Sammelordner und BeeNara v0.6
+- **„Sonstiges“ ist jetzt ein echtes Ziel.** Sagt BeeNara (klein oder Big) „keiner passt“ und das
+  Projekt hat genau einen Sammelordner (Sonstiges, Diverses, Verschiedenes, Misc, Other …, auch mit
+  Nummer davor wie `99_Sonstiges`), kommt das Dokument dorthin: selbst einsortiert, wenn BeeNara
+  sich so sicher ist wie bei jedem anderen Ordner (dieselbe Risiko-Schwelle), sonst als Vorschlag
+  in der Rückfrage. Ohne Sammelordner bleibt „keiner passt“ immer eine Rückfrage; bei mehreren
+  Sammelordnern auch. „Scans“, „Downloads“ und „Neuer Ordner“ zählen nicht — das sind
+  Eingangskörbe. Ein widersprechendes Gedächtnis bremst wie überall.
+- **BeeNara Big kann Modelle mit weniger Schichten laden** (`schichten` in `big_config.json`, ab
+  v0.6): Die gekappte Basis rechnet schneller und braucht weniger Grafikspeicher. Ältere Modelle
+  laden wie bisher.
+- **Wie weit Big selbst einsortiert, liest die Werkstatt jetzt aus dem geladenen Modell** statt
+  „3 bis 49 Ordner“ fest im Text.
+- **Das kleine BeeNara liest so viel Text, wie sein Modell kann** (`max_tokens` in der Kalibrierung,
+  ab v0.6: 2048 Token statt 512); ältere Modelle bleiben bei 3000 Zeichen.
+
 ### Texterkennung (OCR) für Scans und Fotos
 - **Neu: PollySort liest gescannte PDFs und Fotos.** Bisher hatten sie keinen lokalen Text: Im
   Modus Lokal wurde ein Scan zur Rückfrage („Analyse abgelehnt“), ein Foto ging als Bild an das

@@ -14,6 +14,9 @@ keinen Code vom Hub. Abweichungen vom Original:
   reicht es an ``suggest`` durch (seit 2026-11-30, für Scans und Fotos).
 * Ein Schloss reiht parallele Aufrufe (Ultra Swarm): das Modell merkt sich zwischen zwei
   Aufrufen Zustand (``rope_deltas``), und auf einer GPU bringt Parallelität nichts.
+
+Seit v0.6 (2026-12-03, wie im Hub-Lader): Steht ``schichten`` in ``big_config.json``, behält Big nur
+so viele Sprachschichten der Basis (:func:`_cut_layers`) — so wurde es trainiert und kalibriert.
 """
 
 from __future__ import annotations
@@ -47,6 +50,26 @@ def bucket(n: int, buckets=None) -> str:
             return f"{lo}+" if hi is None else f"{lo}-{hi}"
     lo, hi = bs[-1]
     return f"{lo}+" if hi is None else f"{lo}-{hi}"
+
+
+def _cut_layers(base, n) -> int:
+    """v0.6: keep only the first ``n`` language layers of the base model (``schichten`` in ``big_config.json``).
+    Big was trained and calibrated that way, so the rest must go before the LoRA weights are loaded. Only after
+    a full-attention layer (Qwen3.5: every fourth). Returns the new layer count, 0 when nothing was cut."""
+    if not n:
+        return 0
+    lm, tc = base.language_model, base.config.text_config
+    if int(n) >= len(lm.layers):
+        return 0
+    n = int(n)
+    types = list(getattr(tc, "layer_types", None) or [])
+    if types and types[n - 1] != "full_attention":
+        raise ValueError(f"cannot keep {n} layers: layer {n} is {types[n - 1]}, cut only after full attention")
+    lm.layers = lm.layers[:n]
+    tc.num_hidden_layers = n
+    if types:
+        tc.layer_types = types[:n]
+    return n
 
 
 @dataclass
@@ -122,6 +145,7 @@ class BeeNaraBig:
         if base is not None and Path(base).is_dir():
             kw["local_files_only"] = True          # PollySort: das Basismodell nie still aus dem Netz
         self.base = AutoModel.from_pretrained(base or self.cfg["basis"], **kw)
+        _cut_layers(self.base, self.cfg.get("schichten"))
         lc = self.cfg["lora"]
         inject_adapter_in_model(LoraConfig(r=lc["r"], lora_alpha=lc["alpha"], lora_dropout=0.0,
                                            target_modules=lc["ziele"], bias="none"), self.base)
@@ -262,8 +286,8 @@ class BeeNaraBig:
     def decide(self, text: str, categories: list[str], *, descriptions: dict[str, str] | None = None,
                language: str = "de", question: str | None = None, rule: str = "risk",
                images=None) -> Decision:
-        """Wie ``BeeNara.decide``: ``category`` nur, wenn eine Risiko-Schwelle das erlaubt — in
-        v0.5 bei 3 bis 49 Ordnern, darüber nie (dann ``ask``). ``rule`` ist der Gleichförmigkeit
+        """Wie ``BeeNara.decide``: ``category`` nur, wenn eine Risiko-Schwelle das erlaubt — wo,
+        steht in der Kalibrierung (v0.5: 3 bis 49 Ordner); sonst ``ask``. ``rule`` ist der Gleichförmigkeit
         halber da; Big kennt nur die Risiko-Regel. ``images``: Seitenbilder wie bei ``suggest``
         (PollySort reicht sie bei Scans und Fotos durch)."""
         s = self.suggest(text, categories, descriptions=descriptions, language=language, question=question,

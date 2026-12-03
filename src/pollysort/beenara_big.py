@@ -4,7 +4,8 @@ BeeNara Big (https://huggingface.co/Kwokou/BeeNara-Big, v0.5) liest den ganzen O
 etwa 300 Ordner, trainiert bis 500 — und schlägt den passenden Ordner vor. Es ist Qwen3.5-2B-Base
 mit LoRA und einem kleinen Entscheidungskopf und braucht eine NVIDIA-GPU mit mindestens 8 GB. Selbst
 einsortieren darf es nur, wo seine Kalibrierung eine Risiko-Schwelle hat — in v0.5 bei 3 bis 49
-Ordnern; sonst wird, was Big entscheidet, eine Rückfrage mit seinem Favoriten.
+Ordnern (:func:`automatisch_bis` liest es aus dem geladenen Modell); sonst wird, was Big
+entscheidet, eine Rückfrage mit seinem Favoriten.
 
 Zwei Teile, beide auf festem Commit und mit Prüfsumme geladen — dieselbe Logik wie BeeNara
 (:func:`pollysort.beenara.laden_quelle`):
@@ -23,6 +24,7 @@ from __future__ import annotations
 import importlib
 import importlib.metadata
 import importlib.util
+import json
 import os
 import shutil
 import subprocess
@@ -122,6 +124,24 @@ class StandBig:
 
 def stand() -> StandBig:
     return StandBig(big=stand_in(ordner(), quelle_big()), basis=stand_in(basis_ordner(), quelle_basis()))
+
+
+def automatisch_bis() -> int | None:
+    """Bis zu wie vielen Ordnern das geladene Big selbst einsortiert: die Obergrenze des letzten
+    Buckets mit Risiko-Schwelle, lückenlos ab dem ersten gezählt (v0.5: 49). ``None``: kein Modell,
+    keine Schwelle — oder schon der erste Bucket ohne. Ohne torch, nur die Kalibrierdatei."""
+    try:
+        cal = json.loads((ordner() / "kalibrierung.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    from .beenara_big_laufzeit import BUCKETS
+    risiko, bis = cal.get("risiko") or {}, None
+    for lo, hi in cal.get("buckets") or BUCKETS:
+        name = f"{int(lo)}+" if hi is None else f"{int(lo)}-{int(hi)}"
+        if hi is None or (risiko.get(name) or {}).get("lambda") is None:
+            break
+        bis = int(hi)
+    return bis
 
 
 def entfernen() -> None:
@@ -379,7 +399,9 @@ def bericht(cfg) -> list[tuple[str, str, str]]:
                                            need=MIN_VRAM_MB, env=CPU_ERLAUBT)))
     grund = warum_nicht(cfg)
     if grund is None:
-        zeilen.append(("honey", "⚡", i18n.t("bb.active.ja")))
+        bis = automatisch_bis()
+        text = i18n.t("bb.active.ja", bis=bis) if bis else i18n.t("bb.active.vorschlag")
+        zeilen.append(("honey", "⚡", text))
         zeilen.append(("info", "⚙️", i18n.t("bb.geraet.gpu" if auf_gpu() else "bb.geraet.cpu")))
     elif grund == "version":
         from . import modell_update

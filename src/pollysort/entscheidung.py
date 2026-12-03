@@ -28,7 +28,8 @@ Sparmodus statt der Heuristik. Gemessen auf den 70 Dokumenten der Testprojekte e
 „keiner passt" in 94 % der Fälle, das 9B in 44 %, und rechnet auf der CPU in 0,3 s. Es sortiert
 nur, wenn seine konforme Vorhersagemenge genau einen Ordner enthält (kalibriert ≥ 0,97); sonst
 Rückfrage mit seinem Favoriten als Vorschlag. Danach rät kein zweites Modell nach: „keiner
-passt" wird nie automatisch übergangen. Eine gelernte Wachstafel-Regel und ein widersprechendes
+passt" wird nie automatisch übergangen — es sei denn, das Projekt hat einen Sammelordner wie
+„Sonstiges" (seit 2026-12-03, :data:`SAMMELORDNER`). Eine gelernte Wachstafel-Regel und ein widersprechendes
 Gedächtnis haben Vorrang. Außerhalb von 3–9 Ordnern (so trainiert und kalibriert) und ohne
 lokalen Text gilt der bisherige Weg; im Modus Cloud entscheidet BeeNara nicht mit.
 
@@ -39,6 +40,7 @@ entscheidet, sagt :func:`beenara_modell_fuer` (Einstellung ``beenara_modell``).
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -70,11 +72,43 @@ BEENARA_ENDE = 0.3
 #: Beschreibungen 0; auf dem v0.4-Benchmark 59 % selbst einsortiert, davon 0,3 % falsch.
 BEENARA_REGEL = "risk"
 #: BeeNara Big (:mod:`pollysort.beenara_big`) ist auf 3–300 Ordner trainiert, in 5 % der
-#: Aufgaben bis 500. Selbst einsortiert wird nur mit Risiko-Schwelle: in v0.5 bei 3–49 Ordnern
-#: (v0.4 bei 3–9, v0.3 nirgends); darüber macht es Vorschläge.
+#: Aufgaben bis 500. Selbst einsortiert wird nur mit Risiko-Schwelle — wo, steht in seiner
+#: Kalibrierung (v0.5 bei 3–49 Ordnern, v0.4 bei 3–9, v0.3 nirgends); darüber macht es Vorschläge.
 BIG_MIN, BIG_MAX = 3, 500
 #: Werte der Einstellung ``beenara_modell``: welches Modell sortiert, wenn beide da sind.
 MODELLE = ("auto", "klein", "big")
+#: Sammelordner (Niks Entscheidung E2 vom 2026-11-30, hf/V0.6-IDEEN.txt Abschnitt 10): Sagt BeeNara
+#: „keiner passt" und das Projekt hat genau einen solchen Ordner, kommt das Dokument dorthin —
+#: selbst einsortiert nur, wenn p(keiner passt) die Risiko-Schwelle der Ordnerzahl erreicht, sonst
+#: als Vorschlag in der Rückfrage. Ohne Sammelordner bleibt „keiner passt" immer eine Rückfrage.
+#: „Scans", „Downloads", „Neuer Ordner" zählen bewusst nicht: Das sind Eingangskörbe, keine Ablage.
+SAMMELORDNER = frozenset({"sonstiges", "sonstige", "diverses", "diverse", "verschiedenes", "misc",
+                          "miscellaneous", "other", "others", "andere", "anderes"})
+
+
+def _ordner_kern(name: str) -> str:
+    """Der letzte Pfadteil, klein, ohne Nummern und Zeichen davor: ``99_Sonstiges`` → ``sonstiges``."""
+    letzter = re.split(r"[\\/]", name.strip().rstrip("\\/"))[-1]
+    return re.sub(r"^[\W\d_]+", "", letzter.lower()).strip()
+
+
+def sammelordner(namen: list[str]) -> str | None:
+    """Der Sammelordner unter ``namen`` (:data:`SAMMELORDNER`) — ``None``, wenn es keinen gibt oder
+    mehrere (dann ist nicht klar, welcher gemeint ist, und es bleibt bei der Rückfrage)."""
+    treffer = [n for n in namen if _ordner_kern(n) in SAMMELORDNER]
+    return treffer[0] if len(treffer) == 1 else None
+
+
+def risiko_schwelle(bee, n: int) -> float | None:
+    """Die Risiko-Schwelle λ des Modells für ``n`` Ordner, aus seiner Kalibrierung (klein: ``risk``,
+    Big: ``risiko``) — ``None`` ohne Schwelle für diese Ordnerzahl oder ohne Kalibrierung."""
+    cal = getattr(bee, "cal", None)
+    if not isinstance(cal, dict):
+        return None
+    from .beenara_laufzeit import bucket
+    tabelle = cal.get("risk") or cal.get("risiko") or {}
+    lam = (tabelle.get(bucket(n, cal.get("buckets"))) or {}).get("lambda")
+    return float(lam) if lam is not None else None
 
 
 def beenara_text(text: str, zeichen: int = BEENARA_ZEICHEN) -> str:
@@ -201,7 +235,9 @@ def beenara_waehlen(bee, text: str, kategorien: list[str], beste: dict[str, floa
     * sicher (Regel :data:`BEENARA_REGEL`: Konfidenz über der Risiko-Schwelle) → dieser Ordner
       mit seiner kalibrierten Wahrscheinlichkeit; widerspricht das Gedächtnis deutlich,
       gedeckelt wie im Assigner (:func:`gedeckelt`).
-    * „keiner passt" vorn → ``_unassigned`` mit 0 → Rückfrage.
+    * „keiner passt" vorn → ``_unassigned`` mit 0 → Rückfrage. Mit Sammelordner
+      (:func:`sammelordner`) stattdessen dieser: mit p(keiner passt), wenn das die Risiko-Schwelle
+      erreicht (Gedächtnis darf deckeln), sonst als Vorschlag gedeckelt → Rückfrage.
     * unsicher zwischen Ordnern → Favorit als Vorschlag, gedeckelt → Rückfrage — außer der Favorit
       ist ``zustimmung`` (der Ordner, den der bisherige Weg gewählt hat): Dann ``None``, und der
       bisherige Weg entscheidet wie vor BeeNara. So blockiert ein unsicheres BeeNara keine
@@ -234,11 +270,19 @@ def beenara_waehlen(bee, text: str, kategorien: list[str], beste: dict[str, floa
         kat = d.category.strip().lower()
         return kat, round(gedeckelt(kat, d.confidence, beste, belastbar), 4)
     favorit = max(d.distribution, key=d.distribution.get)
+    p = d.confidence
     if favorit == NONE:
-        return "_unassigned", 0.0
+        sammel = sammelordner(namen)
+        if sammel is None:
+            return "_unassigned", 0.0
+        favorit, p = sammel, d.distribution[NONE]
+        lam = risiko_schwelle(bee, len(namen))
+        if lam is not None and p >= lam:
+            kat = favorit.strip().lower()
+            return kat, round(gedeckelt(kat, p, beste, belastbar), 4)
     if zustimmung and favorit.strip().lower() == zustimmung.strip().lower():
         return None
-    return favorit.strip().lower(), round(min(d.confidence, CONFLICT), 4)
+    return favorit.strip().lower(), round(min(p, CONFLICT), 4)
 
 
 # --------------------------------------------------------------------------- #

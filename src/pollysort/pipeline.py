@@ -499,8 +499,9 @@ class _Behutsam:
 
     def __init__(self, bee, con: BeeConsole, quelle: str = "beenara"):
         self._bee, self._con, self.aus, self.quelle = bee, con, False, quelle
-        # Ordnerbereich und Textlänge des Modells (BeeNara Big) — siehe entscheidung.beenara_waehlen.
-        for name in ("ordner_bereich", "text_zeichen"):
+        # Ordnerbereich und Textlänge des Modells (BeeNara Big) — siehe entscheidung.beenara_waehlen;
+        # die Kalibrierung für die Risiko-Schwelle beim Sammelordner (entscheidung.risiko_schwelle).
+        for name in ("ordner_bereich", "text_zeichen", "cal"):
             if hasattr(bee, name):
                 setattr(self, name, getattr(bee, name))
         # Seitenbilder (Scans, Fotos) bekommt nur BeeNara Big, und nur auf der Grafikkarte — auf der

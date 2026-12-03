@@ -844,14 +844,14 @@ _CATALOG: dict[str, dict[str, str]] = {
     # Text, gilt der bn.…-Text (beenara._t).
     "bb.title": {"de": "🐝 BeeNara Big", "en": "🐝 BeeNara Big"},
     "bb.what": {
-        "de": "Das große Modell für ganze Ordnerbäume (3 bis etwa 300 Ordner). Bei 3 bis 49 Ordnern "
-              "sortiert es selbst ein, wenn es sicher genug ist, sonst schlägt es den passenden Ordner "
-              "vor. Bei Scans und Fotos sieht es auch das Seitenbild. Braucht eine NVIDIA-Grafikkarte "
-              "mit mindestens 8 GB; ca. 4,7 GB Download.",
-        "en": "The large model for whole folder trees (3 to about 300 folders). With 3 to 49 folders "
-              "it files on its own when it is sure enough, otherwise it suggests the right folder. "
-              "For scans and photos it also sees the page image. Needs an NVIDIA graphics card with "
-              "at least 8 GB; about 4.7 GB download.",
+        "de": "Das große Modell für ganze Ordnerbäume (3 bis etwa 300 Ordner). Wo seine Kalibrierung "
+              "es erlaubt, sortiert es selbst ein, wenn es sicher genug ist, sonst schlägt es den "
+              "passenden Ordner vor. Bei Scans und Fotos sieht es auch das Seitenbild. Braucht eine "
+              "NVIDIA-Grafikkarte mit mindestens 8 GB; ca. 4,7 GB Download.",
+        "en": "The large model for whole folder trees (3 to about 300 folders). Where its calibration "
+              "allows it, it files on its own when it is sure enough, otherwise it suggests the right "
+              "folder. For scans and photos it also sees the page image. Needs an NVIDIA graphics card "
+              "with at least 8 GB; about 4.7 GB download.",
     },
     "bb.status.ok": {"de": "Geladen: Version {version} · {mb} MB · {path}",
                      "en": "Downloaded: version {version} · {mb} MB · {path}"},
@@ -864,10 +864,16 @@ _CATALOG: dict[str, dict[str, str]] = {
     "bb.status.partial": {"de": "Unvollständig — 'beenara big laden' setzt den Download fort.",
                           "en": "Incomplete — 'beenara big pull' resumes the download."},
     "bb.active.ja": {
-        "de": "Bereit: entscheidet, wo es laut Modellwahl dran ist. Bei 3 bis 49 Ordnern sortiert es "
+        "de": "Bereit: entscheidet, wo es laut Modellwahl dran ist. Bei 3 bis {bis} Ordnern sortiert es "
               "selbst ein, wenn es sicher genug ist; bei mehr Ordnern wird jeder Vorschlag eine Rückfrage.",
-        "en": "Ready: decides where the model choice puts it in charge. With 3 to 49 folders it files "
+        "en": "Ready: decides where the model choice puts it in charge. With 3 to {bis} folders it files "
               "on its own when it is sure enough; with more folders every suggestion becomes a review.",
+    },
+    "bb.active.vorschlag": {
+        "de": "Bereit: entscheidet, wo es laut Modellwahl dran ist. Jeder Vorschlag wird eine Rückfrage "
+              "(dieses Modell hat keine Risiko-Schwelle zum Selbst-Einsortieren).",
+        "en": "Ready: decides where the model choice puts it in charge. Every suggestion becomes a review "
+              "(this model has no risk threshold for filing on its own).",
     },
     "bb.active.version": {
         "de": "Schlägt nicht vor: Geladen ist Version {have}, dieses PollySort braucht {need} — "
