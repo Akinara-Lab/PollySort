@@ -13,6 +13,12 @@ Wissen zählt, trägt jeder Eintrag, woher sein Label kommt: :data:`BESTAETIGT` 
 es gesetzt oder bestätigt, oder es ist Saat aus dem Vorwärmen), :data:`SICHER` (automatisch
 einsortiert, über der Schwelle) oder :data:`UNSICHER` (Rückfrage). Eine Kategorie stützen
 dürfen nur die ersten beiden (:data:`BELASTBAR`); unsichere Einträge wirken als Gegenstimme.
+
+**Stichwörter je Eintrag** (seit 2026-12-03). Zu jedem Dokument mit lokalem Text merkt sich das
+Gedächtnis seine ersten aussagekräftigen Wörter (Tabelle ``stichworte``, je ``bee_id``). Daraus
+baut :func:`pollysort.entscheidung.steckbriefe` die Ordner-Steckbriefe für BeeNara. Sie hängen
+nicht am Embedding-Modell: Ein Neuaufbau (:meth:`HiveMind.reset`) lässt sie stehen, Vergessen
+(:meth:`HiveMind.forget`) nimmt sie mit.
 """
 
 from __future__ import annotations
@@ -119,6 +125,10 @@ class HiveMind:
         self._con.execute(
             "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)"
         )
+        # Stichwörter je Dokument für die Ordner-Steckbriefe (siehe Modul-Doku).
+        self._con.execute(
+            "CREATE TABLE IF NOT EXISTS stichworte (bee_id TEXT PRIMARY KEY, worte TEXT)"
+        )
         # Modell JE VEKTOR (seit 2026-09-24). Vorher gab es nur den einen Meta-Wert — und der
         # wurde vom ersten neuen Vektor überschrieben: Ab da galt das ganze Gedächtnis als
         # „passend", auch die alten Vektoren aus einem anderen Modell oder einer anderen
@@ -199,12 +209,28 @@ class HiveMind:
 
     def forget(self, bee_id: str) -> None:
         self._con.execute("DELETE FROM vectors WHERE bee_id=?", (bee_id,))
+        self._con.execute("DELETE FROM stichworte WHERE bee_id=?", (bee_id,))
         self._con.commit()
         self.version += 1
 
+    def stichworte_merken(self, bee_id: str, worte: list[str]) -> None:
+        """Die Stichwörter eines Dokuments für die Ordner-Steckbriefe (ersetzt frühere). Ändert
+        keine Version: Eine Gedächtnis-Kopie trägt sie selbst nach (``Schnappschuss.worte_merken``)."""
+        self._con.execute(
+            "INSERT INTO stichworte(bee_id, worte) VALUES(?, ?) "
+            "ON CONFLICT(bee_id) DO UPDATE SET worte=excluded.worte",
+            (bee_id, json.dumps(list(worte), ensure_ascii=False)))
+        self._con.commit()
+
+    def stichworte(self) -> dict[str, list[str]]:
+        """``{bee_id: [wort, …]}`` aller Dokumente, die Stichwörter haben."""
+        return {bid: json.loads(w) for bid, w in
+                self._con.execute("SELECT bee_id, worte FROM stichworte").fetchall()}
+
     def reset(self) -> None:
         """Alle Vektoren verwerfen (für den Reindex). Das Modell-Meta wird beim
-        Neu-Einbetten ohnehin überschrieben."""
+        Neu-Einbetten ohnehin überschrieben. Die Stichwörter bleiben: Sie hängen am Dokument,
+        nicht am Embedding-Modell, und der Neuaufbau behält die ``bee_id``."""
         self._con.execute("DELETE FROM vectors")
         self._con.commit()
         self.version += 1

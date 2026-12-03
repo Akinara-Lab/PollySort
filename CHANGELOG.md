@@ -17,6 +17,16 @@ sichtbar ist der Produktname PollySort.
   in der Rückfrage. Ohne Sammelordner bleibt „keiner passt“ immer eine Rückfrage; bei mehreren
   Sammelordnern auch. „Scans“, „Downloads“ und „Neuer Ordner“ zählen nicht — das sind
   Eingangskörbe. Ein widersprechendes Gedächtnis bremst wie überall.
+- **Ordner-Steckbriefe: BeeNara sieht, was schon in einem Ordner liegt.** Beim Einsortieren merkt
+  sich das Gedächtnis die ersten Stichwörter jedes Dokuments (Briefkopf, Empfänger, Art des
+  Schreibens). Hat ein Ordner mindestens drei bestätigte oder sicher einsortierte Dokumente, liest
+  BeeNara (klein und Big) dazu die Wörter mit, die in vielen davon stehen und nicht genauso in
+  einem anderen Ordner, etwa „rechnungen — rechnung, rechnungsdatum, …“. So zählt deine
+  Ablage-Gewohnheit, etwa ob eine Versicherungsrechnung bei den Rechnungen oder bei den
+  Versicherungen liegt. Die
+  Stichwörter bleiben lokal im Gedächtnis des Projekts und verschwinden mit dem Dokument. Ordner
+  ohne genug Dokumente stehen wie bisher nur mit ihrem Namen da. Dokumente aus der Zeit vor diesem
+  Update haben noch keine Stichwörter; die Steckbriefe füllen sich mit den nächsten Läufen.
 - **BeeNara Big kann Modelle mit weniger Schichten laden** (`schichten` in `big_config.json`, ab
   v0.6): Die gekappte Basis rechnet schneller und braucht weniger Grafikspeicher. Ältere Modelle
   laden wie bisher.

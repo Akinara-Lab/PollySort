@@ -429,6 +429,13 @@ def ingest(ctx: Context, f, *, mode: str, dry_run: bool, summary: CycleSummary,
             ctx.movelog.record(bee_id=entry.id, src=str(src_before), dst=str(dest))
             summary.moved += 1
 
+    # -- Stichwörter für die Ordner-Steckbriefe (entscheidung.steckbriefe): jede Datei mit lokalem
+    # Text, auch die Rückfragen — zählen wird sie erst, wenn ihr Label belastbar ist (bestätigt).
+    if not dry_run and vorab.stichworte:
+        ctx.mind.stichworte_merken(entry.id, vorab.stichworte)
+        if ctx.sicht is not None:
+            ctx.sicht.worte_merken(entry.id, vorab.stichworte)
+
     # -- Gedächtnis (§14): jedes erfolgreich analysierte Dokument mit eindeutigem Label
     # merken — auch wenn die Confidence noch unter der Schwelle liegt. So bootstrappt der
     # Stock aus dem Kaltstart heraus; falsche Frühlabels korrigiert 'pollysort assign' (§24).
@@ -485,7 +492,7 @@ def _gedaechtnis_sicht(ctx: Context) -> entscheidung.Schnappschuss:
     wechselt das Modell (Offline-Fallback), wird neu geladen."""
     modell = getattr(ctx.client, "embed_model", None)
     if ctx.sicht is None or ctx.sicht_modell != modell or ctx.sicht_version != ctx.mind.version:
-        ctx.sicht = entscheidung.Schnappschuss(ctx.mind.eintraege(modell))
+        ctx.sicht = entscheidung.Schnappschuss(ctx.mind.eintraege(modell), ctx.mind.stichworte())
         ctx.sicht_modell, ctx.sicht_version = modell, ctx.mind.version
     return ctx.sicht
 
