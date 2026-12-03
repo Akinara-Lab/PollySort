@@ -19,6 +19,11 @@ keinen Code vom Hub. Abweichungen vom Original:
 
 Seit v0.6 (2026-12-03, wie im Hub-Lader): Steht ``schichten`` in ``big_config.json``, behält Big nur
 so viele Sprachschichten der Basis (:func:`_cut_layers`) — so wurde es trainiert und kalibriert.
+
+Ab v0.6.1 (vorbereitet 2026-12-04, wie im Hub-Lader): Steht ``gemergt`` in ``big_config.json``, ist die
+LoRA schon in die Gewichte eingerechnet und der Ordner hält EIN Modell (``config.json`` +
+``model.safetensors``, 16 Schichten, ohne MTP-Kopf) — ohne Basismodell und ohne peft. Der alte Weg
+(Basis + LoRA) bleibt für die Versionen bis v0.6.
 """
 
 from __future__ import annotations
@@ -125,10 +130,11 @@ class BeeNaraBig:
 
     def __init__(self, path: str | Path, *, base: str | None = None, device: str | None = None, dtype=None,
                  threads: int | None = None):
-        """``path``: folder with ``big_config.json``, ``lora.safetensors``, ``kopf.safetensors``, ``tokenizer/``.
-        ``base``: local path or Hub id of Qwen3.5-2B-Base (default: the id and revision in ``big_config.json``)."""
+        """``path``: folder with ``big_config.json``, ``kopf.safetensors``, ``kalibrierung.json``, ``tokenizer/`` and
+        either the merged model (``config.json`` + ``model.safetensors``, v0.6.1 and later) or ``lora.safetensors``
+        (v0.6 and older). ``base``: only for the LoRA versions — local path or Hub id of Qwen3.5-2B-Base (default:
+        the id and revision in ``big_config.json``)."""
         import torch
-        from peft import LoraConfig, inject_adapter_in_model
         from safetensors.torch import load
         from transformers import AutoModel, AutoTokenizer
         p = Path(path)
@@ -141,19 +147,12 @@ class BeeNaraBig:
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         self.dtype = dtype or (torch.bfloat16 if self.device.startswith("cuda") else torch.float32)
         self.tok = AutoTokenizer.from_pretrained(p / "tokenizer")
-        kw = {"dtype": self.dtype}
-        if base is None and self.cfg.get("basis_revision"):
-            kw["revision"] = self.cfg["basis_revision"]
-        if base is not None and Path(base).is_dir():
-            kw["local_files_only"] = True          # PollySort: das Basismodell nie still aus dem Netz
-        self.base = AutoModel.from_pretrained(base or self.cfg["basis"], **kw)
-        _cut_layers(self.base, self.cfg.get("schichten"))
-        lc = self.cfg["lora"]
-        inject_adapter_in_model(LoraConfig(r=lc["r"], lora_alpha=lc["alpha"], lora_dropout=0.0,
-                                           target_modules=lc["ziele"], bias="none"), self.base)
-        res = self.base.load_state_dict(load((p / "lora.safetensors").read_bytes()), strict=False)
-        if res.unexpected_keys or not any("lora_" in k for k in self.base.state_dict()):
-            raise ValueError(f"LoRA weights do not match the base model: {res.unexpected_keys[:4]}")
+        if self.cfg.get("gemergt"):
+            # v0.6.1: LoRA merged into the weights, layers already cut, no MTP head — one model in this folder
+            # (PollySort: local_files_only — das Modell nie still aus dem Netz)
+            self.base = AutoModel.from_pretrained(p, dtype=self.dtype, local_files_only=True)
+        else:
+            self.base = self._base_with_lora(p, base, AutoModel, load)
         self.base.to(self.device).eval()
         d = self.base.config.text_config.hidden_size
         self.head = _Head(d, load((p / "kopf.safetensors").read_bytes())).to(self.device, self.dtype)
@@ -172,6 +171,24 @@ class BeeNaraBig:
         self.id_img_start, self.id_img, self.id_img_end = ids[IMAGE_START], ids[IMAGE_PAD], ids[IMAGE_END]
         self._special = [t for t in (getattr(self.tok, "all_special_tokens", None) or []) if t] + list(ids)
         self._schloss = threading.Lock()
+
+    def _base_with_lora(self, p: Path, base: str | None, AutoModel, load):
+        """v0.6 and older: Qwen3.5-2B-Base, cut to ``schichten``, plus the LoRA weights (needs ``peft``)."""
+        from peft import LoraConfig, inject_adapter_in_model
+        kw = {"dtype": self.dtype}
+        if base is None and self.cfg.get("basis_revision"):
+            kw["revision"] = self.cfg["basis_revision"]
+        if base is not None and Path(base).is_dir():
+            kw["local_files_only"] = True          # PollySort: das Basismodell nie still aus dem Netz
+        model = AutoModel.from_pretrained(base or self.cfg["basis"], **kw)
+        _cut_layers(model, self.cfg.get("schichten"))
+        lc = self.cfg["lora"]
+        inject_adapter_in_model(LoraConfig(r=lc["r"], lora_alpha=lc["alpha"], lora_dropout=0.0,
+                                           target_modules=lc["ziele"], bias="none"), model)
+        res = model.load_state_dict(load((p / "lora.safetensors").read_bytes()), strict=False)
+        if res.unexpected_keys or not any("lora_" in k for k in model.state_dict()):
+            raise ValueError(f"LoRA weights do not match the base model: {res.unexpected_keys[:4]}")
+        return model
 
     # -- input --------------------------------------------------------------------
     def _t(self, text: str) -> list[int]:

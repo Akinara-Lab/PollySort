@@ -953,6 +953,10 @@ _CATALOG: dict[str, dict[str, str]] = {
     "bb.progress": {"de": "BeeNara Big laden", "en": "Downloading BeeNara Big"},
     "bb.done": {"de": "Geladen und geprüft (Version {version}, {mb} MB) · {path}",
                 "en": "Downloaded and verified (version {version}, {mb} MB) · {path}"},
+    "bb.alt.weg": {"de": "Altes Basismodell und Adapter entfernt — das neue Big braucht sie nicht mehr "
+                         "({mb} MB wieder frei).",
+                   "en": "Removed the old base model and adapter — the new Big no longer needs them "
+                         "({mb} MB freed)."},
     "bb.interrupted": {
         "de": "Unterbrochen — 'beenara big laden' setzt an derselben Stelle fort.",
         "en": "Paused — 'beenara big pull' resumes where it stopped.",

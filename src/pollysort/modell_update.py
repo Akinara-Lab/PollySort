@@ -38,7 +38,7 @@ STAND_DATEI = "aktualisierung.json"
 
 _SPERRE = threading.Lock()
 _LAEUFT = threading.Event()
-_TAG = re.compile(r"^v(\d+)\.(\d+)$")
+_TAG = re.compile(r"^v(\d+)\.(\d+)(?:\.(\d+))?$")         # v0.6, v0.6.1
 
 
 def _modul(name: str):
@@ -89,9 +89,9 @@ def aktualisieren(con, *, client: httpx.Client | None = None) -> dict[str, bool]
 # --------------------------------------------------------------------------- #
 #  Neuere Versionen auf dem Hub — nur melden
 # --------------------------------------------------------------------------- #
-def _tag_zahl(tag: str) -> tuple[int, int] | None:
+def _tag_zahl(tag: str) -> tuple[int, int, int] | None:
     m = _TAG.match(tag or "")
-    return (int(m.group(1)), int(m.group(2))) if m else None
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)) if m else None
 
 
 def _datei() -> Path:
