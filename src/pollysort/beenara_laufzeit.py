@@ -18,7 +18,8 @@ Each option is scored at its own [MASK]; one extra head gives p("none fits").
 Optional, read from ``calibration.json`` when a model ships them (older models behave as before):
 ``truncation`` keeps the start AND the end of long documents; ``risk`` holds per-bucket confidence thresholds
 for ``decide(..., rule="risk")``, which files automatically only when the calibrated confidence reaches the
-threshold certified for "at most x % of auto-filed documents wrong".
+threshold certified for "at most x % of auto-filed documents wrong"; ``max_tokens`` (v0.6: 2048) is how many
+tokens the model reads in total — without it, 512.
 """
 
 from __future__ import annotations
@@ -31,7 +32,7 @@ from pathlib import Path
 NONE = "__none__"
 QUESTION = {"de": "In welchen Ordner gehört dieses Dokument?",
             "en": "Which folder does this document belong in?"}
-MAX_LEN = 512          # tokens in total
+MAX_LEN = 512          # tokens in total, unless calibration.json says otherwise (max_tokens)
 HEAD_MAX = 192         # tokens for the question and all options
 OPTION_MAX = 40        # tokens per option, name plus short description
 BUCKETS = ((3, 9), (10, 24), (25, 49), (50, 99), (100, 199), (200, 299), (300, None))
@@ -70,6 +71,10 @@ class BeeNara:
             self.tok.token_to_id(cfg[k]) for k in ("mask_token", "cls_token", "sep_token", "pad_token"))
         self.cal = json.loads((p / "onnx" / "calibration.json").read_text(encoding="utf-8"))
         self.truncation = self.cal.get("truncation") or {"mode": "end"}
+        self.max_len = int(self.cal.get("max_tokens") or MAX_LEN)
+        # PollySort: so viel Dokumenttext reicht die Entscheidung herein (entscheidung.beenara_text).
+        # Bei 512 Token wie bisher 3000 Zeichen; mit längerem Kontext (v0.6: 2048) entsprechend mehr.
+        self.text_zeichen = 3000 if self.max_len <= MAX_LEN else self.max_len * 6
         opt = ort.SessionOptions()
         opt.intra_op_num_threads = threads
         opt.inter_op_num_threads = 1
@@ -108,9 +113,9 @@ class BeeNara:
             markers.append(len(ids))
             ids.extend(o)
         ids.append(self.sep_id)
-        room = max(0, MAX_LEN - len(ids) - 1)
+        room = max(0, self.max_len - len(ids) - 1)
         ids += self._truncate(self._ids(text), room) + [self.sep_id]
-        return ids[:MAX_LEN], [m for m in markers if m < MAX_LEN]
+        return ids[:self.max_len], [m for m in markers if m < self.max_len]
 
     # -- model ----------------------------------------------------------------
     def scores(self, question: str, options: list[str], text: str) -> tuple[list[float], float]:
