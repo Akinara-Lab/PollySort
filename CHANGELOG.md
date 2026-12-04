@@ -9,6 +9,8 @@ sichtbar ist der Produktname PollySort.
 
 ## [Unveröffentlicht]
 
+## [0.5.0b1] — 2026-12-04 — Postfach & Discord, Texterkennung, BeeNara v0.6
+
 ### Sammelordner und BeeNara v0.6
 - **BeeNara Big v0.6** (Hugging Face, Tag `v0.6`, Commit `76328b5`): rechnet mit 16 statt 24
   Schichten — etwa 20 % schneller auf der Grafikkarte, 30 % auf der CPU, weniger Grafikspeicher —
