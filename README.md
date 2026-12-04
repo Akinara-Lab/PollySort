@@ -600,12 +600,12 @@ are calibrated, and are far better than small LLMs at noticing that **no** folde
 open (Apache-2.0) on Hugging Face:
 [**BeeNara collection**](https://huggingface.co/collections/Kwokou/beenara-local-document-sorting).
 
-| | <img src="docs/bilder/icons/biene.svg" width="28" alt=""> [**BeeNara**](https://huggingface.co/Kwokou/BeeNara) v0.4 | <img src="docs/bilder/icons/chip.svg" width="28" alt=""> [**BeeNara Big**](https://huggingface.co/Kwokou/BeeNara-Big) v0.5 |
+| | <img src="docs/bilder/icons/biene.svg" width="28" alt=""> [**BeeNara**](https://huggingface.co/Kwokou/BeeNara) v0.4 | <img src="docs/bilder/icons/chip.svg" width="28" alt=""> [**BeeNara Big**](https://huggingface.co/Kwokou/BeeNara-Big) v0.6 |
 |---|---|---|
 | **For** | 3 to 9 folders | whole folder trees, 3 to about 300 folders (trained up to 500) |
 | **Runs on** | any CPU, about 0.2–0.3 s per document on a laptop | an NVIDIA GPU with 8 GB or more |
-| **Download** | ~370 MB (ONNX, 8-bit) | ~4.7 GB (adapter 164 MB + base model 4.6 GB) |
-| **Files on its own** | yes, when it is calibrated to be wrong in at most 1 % of such cases | the same, in trees of 3–49 folders; with more folders every answer is a **suggestion** in review |
+| **Download** | ~370 MB (ONNX, 8-bit) | ~4.7 GB (adapter 122 MB + base model 4.6 GB) |
+| **Files on its own** | yes, when it is calibrated to be wrong in at most 1 % of such cases | the same, in trees of 3–199 folders; with more folders every answer is a **suggestion** in review |
 | **Built on** | [mmBERT-base](https://huggingface.co/jhu-clsp/mmBERT-base) | [Qwen3.5-2B-Base](https://huggingface.co/Qwen/Qwen3.5-2B-Base) with LoRA |
 
 <p align="center">
@@ -626,6 +626,15 @@ open (Apache-2.0) on Hugging Face:
   decides. Without Big, nothing changes. In the app: **Workshop → BeeNara → Which model sorts**.
 - **Unsure or "none fits" → review**, with the model's favourite as the suggestion. No second
   model guesses afterwards.
+- **A catch-all folder takes "none fits".** If the project has exactly one catch-all folder
+  (*Misc*, *Other*, *Sonstiges*, *Diverses* …, also numbered like `99_Misc`), a "none fits"
+  answer goes there: filed on its own when the model is as sure as its risk threshold requires,
+  otherwise as the suggestion in review. Inboxes such as *Scans* or *Downloads* don't count.
+- **Folders describe themselves.** Once a folder holds at least three confirmed or confidently
+  filed documents, the model also reads the words that appear in many of them and not just as
+  often in other folders, for example "invoices — invoice, invoice date, …". That is how your
+  own filing habit counts, such as whether an insurance invoice goes to *Invoices* or to
+  *Insurance*. The words stay in the project's local memory and disappear with the document.
 - **Your rules still win:** a learned Wachstafel rule, or a memory that clearly points to
   another folder, takes precedence. Files without local text (images) take the usual path.
 
@@ -659,31 +668,41 @@ open (Apache-2.0) on Hugging Face:
 ### BeeNara Big: whole folder trees
 
 - **Sees the whole tree at once.** One pass over up to ~300 folders, with the start and end of
-  the document (up to 2,048 tokens). On held-out trees it finds the right folder in **94–95 %**
-  (3–24 folders), **89 %** (25–49), **90 %** (50–199) and **66 %** (200 and more) of the
-  cases, **87 %** overall ([model card](https://huggingface.co/Kwokou/BeeNara-Big)).
-- **Files on its own in trees of up to 49 folders.** v0.5 has risk thresholds for three sizes:
-  with 3–9 folders it files **72 %** of the tasks automatically (0.3 % of those wrong), with
-  10–24 folders **57 %** (0.9 %) and with 25–49 folders **49 %** (1.0 %). For larger trees its
-  calibration found no threshold that keeps automatic decisions at ≤ 1 % wrong, so every answer
-  there becomes a review with its favourite.
-- **Asks when two folders fit equally well.** v0.5 was trained on documents that belong to two
-  folders at once. In such cases it splits its confidence between them and asks; in the
-  benchmark it filed 1 of 152 such documents on its own.
+  the document (up to 2,048 tokens). On held-out trees it finds the right folder in **92–93 %**
+  (3–24 folders), **89–91 %** (25–199) and **66 %** (200 and more) of the cases, **87 %**
+  overall ([model card](https://huggingface.co/Kwokou/BeeNara-Big)).
+- **Files on its own in trees of up to 199 folders.** v0.6 has risk thresholds for five sizes:
+  with 3–9 folders it files **54 %** of the tasks automatically (none of those wrong), with
+  10–24 folders **39 %** (0.6 %), with 25–49 **43 %** (none), with 50–99 **29 %** (none) and
+  with 100–199 **43 %** (0.6 %). For 200 folders and more its calibration found no threshold
+  that keeps automatic decisions at ≤ 1 % wrong, so every answer there becomes a review with its
+  favourite.
+- **Lighter, and better on real documents.** v0.6 uses only 16 of the 24 layers of its base
+  model: about 20 % faster on a graphics card, 30 % on a CPU, and 5.1 instead of 5.8 GB of
+  graphics memory for a tree of 644 folders. In a check with 35 real, already filed documents
+  (12 invoices, also as scans and photos, with the owner's own folders) it put the right folder
+  first for 31 of them (v0.5: 24) and filed none into a wrong folder (v0.5: 6). With the folder
+  descriptions PollySort builds from what is already in a folder, it was 34 of 35, and it filed
+  20 on its own, all correctly. On the synthetic benchmark it is a little behind v0.5: it files
+  fewer tasks in small trees on its own (54 % instead of 72 % with 3–9 folders) and notices a
+  missing folder less often (80 % instead of 86 %).
+- **Asks when two folders fit equally well.** Since v0.5 it is trained on documents that belong
+  to two folders at once. In such cases it splits its confidence between them and asks; in the
+  benchmark v0.6 filed 3 of 152 such documents on its own (v0.5: 1).
 - **Reads scans and photos with their page.** With text recognition loaded (`ocr pull`), a
   scanned PDF or a photo reaches Big as recognised text plus the first page as an image — Big was
   trained with page images. On the 70 test documents rendered as scans and phone photos
   (`tools/testprojekte.py --scans`, `tools/ocr_messung.py`) the page image raised the share Big
-  filed on its own from 53 % to 67–70 % with 12 folders and from 43–44 % to 49–51 % with 30
+  v0.5 filed on its own from 53 % to 67–70 % with 12 folders and from 43–44 % to 49–51 % with 30
   folders, none of them wrong; with 3–6 folders it filed all of them. Before, Big never saw
-  scans or photos. The image costs about 1.2 s per document on a laptop GPU; on the CPU Big
-  stays with the text.
+  scans or photos. The image costs about 1 s per document on a laptop GPU; on the CPU Big stays
+  with the text.
 - **Needs a graphics card.** `beenara big pull` (or the Workshop) first checks for an NVIDIA GPU
   with at least 8 GB, then downloads the adapter and the base model from fixed commits with
-  checksums, and installs PyTorch with CUDA to match your driver. In a short test on a laptop
-  GPU (RTX PRO 1000, 8 GB, 16 folders) it took about 0.1–0.2 s per document and 4.6 GB of
-  graphics memory. On a CPU it needs
-  seconds to minutes per document; `POLLYSORT_BEENARA_BIG_CPU=1` allows that anyway.
+  checksums, and installs PyTorch with CUDA to match your driver. On a laptop GPU (RTX PRO 1000,
+  8 GB) v0.6 needs about 0.2 s per document, 1 s with a page image, and at most about 5 GB of
+  graphics memory. On a CPU it needs seconds to minutes per document;
+  `POLLYSORT_BEENARA_BIG_CPU=1` allows that anyway.
 - **Local mode with Ollama:** both share the graphics memory. With 8 GB, a large Ollama model
   and Big may not fit at the same time; PollySort then reports it once and carries on without
   Big.
@@ -959,7 +978,7 @@ trees) wants an NVIDIA GPU with 8 GB or more; local mode with Ollama is faster w
 **Why does a file stay in the inbox?**
 PollySort was not sure enough, or no folder fits. It waits in **Review** with a suggestion;
 your answer files it and teaches the memory. Nothing is filed on a guess: BeeNara asks rather
-than risk more than 1 % wrong automatic decisions, and BeeNara Big does the same in trees of 3–49
+than risk more than 1 % wrong automatic decisions, and BeeNara Big does the same in trees of 3–199
 folders and only suggests in larger ones.
 
 **What's the bee theme about (`.honig`, "combs", "the Queen")?**

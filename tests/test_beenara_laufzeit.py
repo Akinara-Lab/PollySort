@@ -35,16 +35,52 @@ class Tok:
         return self.SPEZIAL[t]
 
 
-def _bee(scores=None) -> BeeNara:
+def _bee(scores=None, max_len: int = MAX_LEN) -> BeeNara:
     bee = BeeNara.__new__(BeeNara)
     bee.tok = Tok()
     bee.mask = "[MASK]"
     bee.mask_id, bee.cls_id, bee.sep_id, bee.pad_id = 4, 1, 2, 0
     bee.cal = dict(KAL)
     bee.truncation = {"mode": "end"}
+    bee.max_len = max_len
     if scores is not None:
         bee.scores = lambda _q, _o, _t: scores
     return bee
+
+
+def _laden(tmp_path, monkeypatch, kal: dict) -> BeeNara:
+    """BeeNara.__init__ mit einer Kalibrierdatei, ohne echtes ONNX/Tokenizer."""
+    import json
+    import sys
+    from types import ModuleType
+    (tmp_path / "onnx").mkdir()
+    (tmp_path / "tokenizer").mkdir()
+    (tmp_path / "onnx" / "calibration.json").write_text(json.dumps(kal), encoding="utf-8")
+    spezial = {"mask_token": "[MASK]", "cls_token": "[CLS]", "sep_token": "[SEP]", "pad_token": "[PAD]"}
+    (tmp_path / "tokenizer" / "tokenizer_config.json").write_text(json.dumps(spezial), encoding="utf-8")
+    ort = ModuleType("onnxruntime")
+    ort.SessionOptions = lambda: SimpleNamespace()
+    ort.InferenceSession = lambda *a, **k: object()
+    tk = ModuleType("tokenizers")
+    tk.Tokenizer = SimpleNamespace(from_file=lambda _p: Tok())
+    monkeypatch.setitem(sys.modules, "onnxruntime", ort)
+    monkeypatch.setitem(sys.modules, "tokenizers", tk)
+    return BeeNara(tmp_path)
+
+
+def test_laenge_kommt_aus_der_kalibrierung(tmp_path, monkeypatch):
+    """v0.6: ``max_tokens`` in calibration.json → so viele Token; ohne Angabe 512 und 3000 Zeichen wie
+    bisher."""
+    (tmp_path / "alt").mkdir()
+    (tmp_path / "neu").mkdir()
+    alt = _laden(tmp_path / "alt", monkeypatch, dict(KAL))
+    assert alt.max_len == MAX_LEN and alt.text_zeichen == 3000
+    neu = _laden(tmp_path / "neu", monkeypatch, {**KAL, "max_tokens": 2048})
+    assert neu.max_len == 2048 and neu.text_zeichen > 3000
+    ids, marker = neu.sequence("Welcher Ordner?", ["rechnungen", "spesen", "steuer"], "wort " * 5000)
+    assert len(ids) == 2048 and ids[-1] == neu.sep_id and len(marker) == 3
+    kurz, _ = neu.sequence("Welcher Ordner?", ["a", "b", "c"], "wort " * 100)
+    assert len(kurz) < 200, "kurze Dokumente werden nicht aufgefüllt"
 
 
 def test_folge_markiert_jede_option_und_bleibt_unter_512():

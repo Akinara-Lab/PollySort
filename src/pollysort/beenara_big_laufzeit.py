@@ -3,7 +3,9 @@
 Kopie von ``beenara_big.py`` aus https://huggingface.co/Kwokou/BeeNara-Big (v0.3; geprüft am
 2026-10-08: auf denselben Eingaben bitgleich mit dem Trainingscode, CPU fp32; v0.4 am 2026-10-27:
 Buckets aus der Kalibrierdatei, auf CPU dieselbe Wahl wie die GPU-Bewertung; v0.5 am 2026-11-15:
-23 Eingaben mit 6 bis 30 Ordnern, CPU fp32, Logits bitgleich mit dem Hub-Lader). Änderungen gehören
+23 Eingaben mit 6 bis 30 Ordnern, CPU fp32, Logits bitgleich mit dem Hub-Lader; v0.6 am 2026-12-03,
+16 Schichten: 12 Eingaben mit 5 bis 30 Ordnern, zwei mit Beschreibungen, CPU fp32, Wahrscheinlichkeiten
+bitgleich mit dem Hub-Lader). Änderungen gehören
 zuerst dorthin, mit Paritätstest, und werden dann hierher übernommen. PollySort lädt bewusst
 keinen Code vom Hub. Abweichungen vom Original:
 
@@ -14,6 +16,14 @@ keinen Code vom Hub. Abweichungen vom Original:
   reicht es an ``suggest`` durch (seit 2026-11-30, für Scans und Fotos).
 * Ein Schloss reiht parallele Aufrufe (Ultra Swarm): das Modell merkt sich zwischen zwei
   Aufrufen Zustand (``rope_deltas``), und auf einer GPU bringt Parallelität nichts.
+
+Seit v0.6 (2026-12-03, wie im Hub-Lader): Steht ``schichten`` in ``big_config.json``, behält Big nur
+so viele Sprachschichten der Basis (:func:`_cut_layers`) — so wurde es trainiert und kalibriert.
+
+Ab v0.6.1 (vorbereitet 2026-12-04, wie im Hub-Lader): Steht ``gemergt`` in ``big_config.json``, ist die
+LoRA schon in die Gewichte eingerechnet und der Ordner hält EIN Modell (``config.json`` +
+``model.safetensors``, 16 Schichten, ohne MTP-Kopf) — ohne Basismodell und ohne peft. Der alte Weg
+(Basis + LoRA) bleibt für die Versionen bis v0.6.
 """
 
 from __future__ import annotations
@@ -47,6 +57,26 @@ def bucket(n: int, buckets=None) -> str:
             return f"{lo}+" if hi is None else f"{lo}-{hi}"
     lo, hi = bs[-1]
     return f"{lo}+" if hi is None else f"{lo}-{hi}"
+
+
+def _cut_layers(base, n) -> int:
+    """v0.6: keep only the first ``n`` language layers of the base model (``schichten`` in ``big_config.json``).
+    Big was trained and calibrated that way, so the rest must go before the LoRA weights are loaded. Only after
+    a full-attention layer (Qwen3.5: every fourth). Returns the new layer count, 0 when nothing was cut."""
+    if not n:
+        return 0
+    lm, tc = base.language_model, base.config.text_config
+    if int(n) >= len(lm.layers):
+        return 0
+    n = int(n)
+    types = list(getattr(tc, "layer_types", None) or [])
+    if types and types[n - 1] != "full_attention":
+        raise ValueError(f"cannot keep {n} layers: layer {n} is {types[n - 1]}, cut only after full attention")
+    lm.layers = lm.layers[:n]
+    tc.num_hidden_layers = n
+    if types:
+        tc.layer_types = types[:n]
+    return n
 
 
 @dataclass
@@ -100,10 +130,11 @@ class BeeNaraBig:
 
     def __init__(self, path: str | Path, *, base: str | None = None, device: str | None = None, dtype=None,
                  threads: int | None = None):
-        """``path``: folder with ``big_config.json``, ``lora.safetensors``, ``kopf.safetensors``, ``tokenizer/``.
-        ``base``: local path or Hub id of Qwen3.5-2B-Base (default: the id and revision in ``big_config.json``)."""
+        """``path``: folder with ``big_config.json``, ``kopf.safetensors``, ``kalibrierung.json``, ``tokenizer/`` and
+        either the merged model (``config.json`` + ``model.safetensors``, v0.6.1 and later) or ``lora.safetensors``
+        (v0.6 and older). ``base``: only for the LoRA versions — local path or Hub id of Qwen3.5-2B-Base (default:
+        the id and revision in ``big_config.json``)."""
         import torch
-        from peft import LoraConfig, inject_adapter_in_model
         from safetensors.torch import load
         from transformers import AutoModel, AutoTokenizer
         p = Path(path)
@@ -116,18 +147,12 @@ class BeeNaraBig:
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         self.dtype = dtype or (torch.bfloat16 if self.device.startswith("cuda") else torch.float32)
         self.tok = AutoTokenizer.from_pretrained(p / "tokenizer")
-        kw = {"dtype": self.dtype}
-        if base is None and self.cfg.get("basis_revision"):
-            kw["revision"] = self.cfg["basis_revision"]
-        if base is not None and Path(base).is_dir():
-            kw["local_files_only"] = True          # PollySort: das Basismodell nie still aus dem Netz
-        self.base = AutoModel.from_pretrained(base or self.cfg["basis"], **kw)
-        lc = self.cfg["lora"]
-        inject_adapter_in_model(LoraConfig(r=lc["r"], lora_alpha=lc["alpha"], lora_dropout=0.0,
-                                           target_modules=lc["ziele"], bias="none"), self.base)
-        res = self.base.load_state_dict(load((p / "lora.safetensors").read_bytes()), strict=False)
-        if res.unexpected_keys or not any("lora_" in k for k in self.base.state_dict()):
-            raise ValueError(f"LoRA weights do not match the base model: {res.unexpected_keys[:4]}")
+        if self.cfg.get("gemergt"):
+            # v0.6.1: LoRA merged into the weights, layers already cut, no MTP head — one model in this folder
+            # (PollySort: local_files_only — das Modell nie still aus dem Netz)
+            self.base = AutoModel.from_pretrained(p, dtype=self.dtype, local_files_only=True)
+        else:
+            self.base = self._base_with_lora(p, base, AutoModel, load)
         self.base.to(self.device).eval()
         d = self.base.config.text_config.hidden_size
         self.head = _Head(d, load((p / "kopf.safetensors").read_bytes())).to(self.device, self.dtype)
@@ -146,6 +171,24 @@ class BeeNaraBig:
         self.id_img_start, self.id_img, self.id_img_end = ids[IMAGE_START], ids[IMAGE_PAD], ids[IMAGE_END]
         self._special = [t for t in (getattr(self.tok, "all_special_tokens", None) or []) if t] + list(ids)
         self._schloss = threading.Lock()
+
+    def _base_with_lora(self, p: Path, base: str | None, AutoModel, load):
+        """v0.6 and older: Qwen3.5-2B-Base, cut to ``schichten``, plus the LoRA weights (needs ``peft``)."""
+        from peft import LoraConfig, inject_adapter_in_model
+        kw = {"dtype": self.dtype}
+        if base is None and self.cfg.get("basis_revision"):
+            kw["revision"] = self.cfg["basis_revision"]
+        if base is not None and Path(base).is_dir():
+            kw["local_files_only"] = True          # PollySort: das Basismodell nie still aus dem Netz
+        model = AutoModel.from_pretrained(base or self.cfg["basis"], **kw)
+        _cut_layers(model, self.cfg.get("schichten"))
+        lc = self.cfg["lora"]
+        inject_adapter_in_model(LoraConfig(r=lc["r"], lora_alpha=lc["alpha"], lora_dropout=0.0,
+                                           target_modules=lc["ziele"], bias="none"), model)
+        res = model.load_state_dict(load((p / "lora.safetensors").read_bytes()), strict=False)
+        if res.unexpected_keys or not any("lora_" in k for k in model.state_dict()):
+            raise ValueError(f"LoRA weights do not match the base model: {res.unexpected_keys[:4]}")
+        return model
 
     # -- input --------------------------------------------------------------------
     def _t(self, text: str) -> list[int]:
@@ -262,8 +305,8 @@ class BeeNaraBig:
     def decide(self, text: str, categories: list[str], *, descriptions: dict[str, str] | None = None,
                language: str = "de", question: str | None = None, rule: str = "risk",
                images=None) -> Decision:
-        """Wie ``BeeNara.decide``: ``category`` nur, wenn eine Risiko-Schwelle das erlaubt — in
-        v0.5 bei 3 bis 49 Ordnern, darüber nie (dann ``ask``). ``rule`` ist der Gleichförmigkeit
+        """Wie ``BeeNara.decide``: ``category`` nur, wenn eine Risiko-Schwelle das erlaubt — wo,
+        steht in der Kalibrierung (v0.6: 3 bis 199 Ordner); sonst ``ask``. ``rule`` ist der Gleichförmigkeit
         halber da; Big kennt nur die Risiko-Regel. ``images``: Seitenbilder wie bei ``suggest``
         (PollySort reicht sie bei Scans und Fotos durch)."""
         s = self.suggest(text, categories, descriptions=descriptions, language=language, question=question,

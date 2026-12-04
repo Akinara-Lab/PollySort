@@ -1,15 +1,16 @@
 """BeeNara Big — das große Entscheider-Modell für ganze Ordnerbäume: holen, prüfen, öffnen.
 
-BeeNara Big (https://huggingface.co/Kwokou/BeeNara-Big, v0.5) liest den ganzen Ordnerbaum — 3 bis
+BeeNara Big (https://huggingface.co/Kwokou/BeeNara-Big, v0.6) liest den ganzen Ordnerbaum — 3 bis
 etwa 300 Ordner, trainiert bis 500 — und schlägt den passenden Ordner vor. Es ist Qwen3.5-2B-Base
-mit LoRA und einem kleinen Entscheidungskopf und braucht eine NVIDIA-GPU mit mindestens 8 GB. Selbst
-einsortieren darf es nur, wo seine Kalibrierung eine Risiko-Schwelle hat — in v0.5 bei 3 bis 49
-Ordnern; sonst wird, was Big entscheidet, eine Rückfrage mit seinem Favoriten.
+(ab v0.6 nur die ersten 16 der 24 Schichten) mit LoRA und einem kleinen Entscheidungskopf und braucht
+eine NVIDIA-GPU mit mindestens 8 GB. Selbst einsortieren darf es nur, wo seine Kalibrierung eine
+Risiko-Schwelle hat — in v0.6 bei 3 bis 199 Ordnern (:func:`automatisch_bis` liest es aus dem
+geladenen Modell); sonst wird, was Big entscheidet, eine Rückfrage mit seinem Favoriten.
 
 Zwei Teile, beide auf festem Commit und mit Prüfsumme geladen — dieselbe Logik wie BeeNara
 (:func:`pollysort.beenara.laden_quelle`):
 
-* der Big-Teil (LoRA, Kopf, Kalibrierung, Tokenizer, ~164 MB) aus :func:`quelle_big`,
+* der Big-Teil (LoRA, Kopf, Kalibrierung, Tokenizer, ~122 MB) aus :func:`quelle_big`,
 * das Basismodell Qwen3.5-2B-Base (~4,6 GB) aus :func:`quelle_basis` nach ``basis/``.
 
 Ablage: ``~/.pollysort/modelle/BeeNara-Big/``. Die Laufzeit (torch mit CUDA, transformers,
@@ -23,6 +24,7 @@ from __future__ import annotations
 import importlib
 import importlib.metadata
 import importlib.util
+import json
 import os
 import shutil
 import subprocess
@@ -36,21 +38,33 @@ from . import beenara, config, i18n
 from .beenara import Quelle, Stand, stand_in
 
 REPO = "Kwokou/BeeNara-Big"
-#: BeeNara Big v0.5 (Hub-Commit vom 2026-11-15, Tag ``v0.5``; v0.4 war 575cd42, v0.3 64266f0). v0.5
-#: sortiert bei 3–49 Ordnern selbst ein (v0.4: 3–9), darüber schlägt es vor; die Schwellen und
-#: Buckets stehen in der Kalibrierung.
+#: BeeNara Big v0.6 (Hub-Commit vom 2026-12-03, Tag ``v0.6``; v0.5 war 56f3ea7, v0.4 575cd42,
+#: v0.3 64266f0). v0.6 rechnet mit 16 der 24 Schichten der Basis (``schichten`` in
+#: ``big_config.json``) und sortiert bei 3–199 Ordnern selbst ein (v0.5: 3–49), darüber schlägt es
+#: vor; die Schwellen und Buckets stehen in der Kalibrierung. Paritätstest am 2026-12-03: 12 Eingaben
+#: mit 5 bis 30 Ordnern, CPU fp32, bitgleich mit dem Hub-Lader.
 #: Wer diesen Wert anhebt, prüft vorher die Laufzeit gegen das neue Modell (Paritätstest) — wie bei
 #: BeeNara.
-REVISION = "56f3ea77d2ed5f3b438726c54a688e4ccf2bd9d1"
+REVISION = "76328b55dcebd7c0243bbff2082f2abe2105ea41"
 #: Der Versions-Tag dieses Commits auf dem Hub (siehe :data:`pollysort.beenara.VERSION`).
-VERSION = "v0.5"
+VERSION = "v0.6"
 BASIS_REPO = "Qwen/Qwen3.5-2B-Base"
 #: Genau die Basis, auf der Big trainiert wurde (steht auch in ``big_config.json``).
 BASIS_REVISION = "b1485b2fa6dfa1287294f269f5fb618e03d52d7c"
 
+#: Ab v0.6.1 kommt Big als EIN Modell: LoRA eingerechnet, 16 Schichten, ohne MTP-Kopf (``gemergt`` in
+#: ``big_config.json``) — ohne eigenes Basismodell. Bis v0.6 lag die Basis daneben in ``basis/``; nach dem
+#: Update räumt :func:`laden` sie weg. Steht auf ``True``, sobald :data:`REVISION` ein gemergtes Big ist.
+GEMERGT = False
+
+#: Bis v0.6: Adapter (LoRA) + Kopf; das Basismodell kommt aus :func:`quelle_basis`.
 PFLICHT = ("big_config.json", "kopf.safetensors", "lora.safetensors", "kalibrierung.json",
            "tokenizer/tokenizer.json", "tokenizer/tokenizer_config.json",
            "bildprozessor/preprocessor_config.json")
+#: Ab v0.6.1: das ganze Modell im Big-Repo.
+PFLICHT_GEMERGT = ("big_config.json", "kopf.safetensors", "config.json", "model.safetensors",
+                   "kalibrierung.json", "tokenizer/tokenizer.json", "tokenizer/tokenizer_config.json",
+                   "bildprozessor/preprocessor_config.json")
 BEILAGEN = ("LICENSE", "NOTICE", "tokenizer/chat_template.jinja", "kalibrierung_8bit.json")
 BASIS_PFLICHT = ("config.json", "model.safetensors-00001-of-00001.safetensors",
                  "model.safetensors.index.json")
@@ -63,7 +77,7 @@ PAKETE = ("torch>=2.14", "transformers>=5.17", "peft>=0.21", "safetensors>=0.8",
 _MODULE = ("torch", "transformers", "peft", "safetensors", "tokenizers", "PIL")
 
 #: Für Texte vor jeder Netzanfrage: Big-Teil + Basismodell.
-UNGEFAEHR_MB = 4_720
+UNGEFAEHR_MB = 4_670
 #: So viel Grafikspeicher braucht Big in bf16 bei großen Bäumen (Gewichte 4,6 GB + Aktivierungen).
 MIN_VRAM_MB = 8_000
 #: Ohne passende GPU trotzdem laden (rechnet dann auf der CPU — Sekunden bis Minuten je Dokument).
@@ -71,7 +85,7 @@ CPU_ERLAUBT = "POLLYSORT_BEENARA_BIG_CPU"
 
 
 def quelle_big() -> Quelle:
-    return Quelle(REPO, REVISION, PFLICHT, BEILAGEN, texte="bb")
+    return Quelle(REPO, REVISION, PFLICHT_GEMERGT if GEMERGT else PFLICHT, BEILAGEN, texte="bb")
 
 
 def quelle_basis() -> Quelle:
@@ -93,7 +107,7 @@ def basis_ordner() -> Path:
 @dataclass(frozen=True)
 class StandBig:
     big: Stand
-    basis: Stand
+    basis: Stand | None               # None: gemergtes Big (ab v0.6.1) braucht kein Basismodell
 
     @property
     def pfad(self) -> Path:
@@ -101,15 +115,15 @@ class StandBig:
 
     @property
     def vollstaendig(self) -> bool:
-        return self.big.vollstaendig and self.basis.vollstaendig
+        return self.big.vollstaendig and (self.basis is None or self.basis.vollstaendig)
 
     @property
     def passend(self) -> bool:
-        return self.big.passend and self.basis.passend
+        return self.big.passend and (self.basis is None or self.basis.passend)
 
     @property
     def angefangen(self) -> bool:
-        return (self.big.belegt + self.basis.belegt) > 0 and not self.vollstaendig
+        return (self.big.belegt + (self.basis.belegt if self.basis else 0)) > 0 and not self.vollstaendig
 
     @property
     def version(self) -> str:
@@ -121,7 +135,33 @@ class StandBig:
 
 
 def stand() -> StandBig:
-    return StandBig(big=stand_in(ordner(), quelle_big()), basis=stand_in(basis_ordner(), quelle_basis()))
+    if not GEMERGT:
+        return StandBig(big=stand_in(ordner(), quelle_big()), basis=stand_in(basis_ordner(), quelle_basis()))
+    big = stand_in(ordner(), quelle_big())
+    if not big.vollstaendig and (ordner() / "lora.safetensors").is_file():
+        # Noch ein Big bis v0.6 (Adapter + basis/): nach dessen Regeln vollständig, damit es als geladen,
+        # aber veraltet gilt — sonst holte das automatische Update (modell_update) das neue nie.
+        alt = Quelle(REPO, REVISION, PFLICHT, BEILAGEN, texte="bb")
+        return StandBig(big=stand_in(ordner(), alt), basis=stand_in(basis_ordner(), quelle_basis()))
+    return StandBig(big=big, basis=None)
+
+
+def automatisch_bis() -> int | None:
+    """Bis zu wie vielen Ordnern das geladene Big selbst einsortiert: die Obergrenze des letzten
+    Buckets mit Risiko-Schwelle, lückenlos ab dem ersten gezählt (v0.6: 199, v0.5: 49). ``None``: kein Modell,
+    keine Schwelle — oder schon der erste Bucket ohne. Ohne torch, nur die Kalibrierdatei."""
+    try:
+        cal = json.loads((ordner() / "kalibrierung.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    from .beenara_big_laufzeit import BUCKETS
+    risiko, bis = cal.get("risiko") or {}, None
+    for lo, hi in cal.get("buckets") or BUCKETS:
+        name = f"{int(lo)}+" if hi is None else f"{int(lo)}-{int(hi)}"
+        if hi is None or (risiko.get(name) or {}).get("lambda") is None:
+            break
+        bis = int(hi)
+    return bis
 
 
 def entfernen() -> None:
@@ -316,11 +356,41 @@ def laden(con, *, client=None) -> bool:
         con.error(i18n.t(f"bb.gpu.{grund}", mb=max((k["mb"] for k in karten), default=0),
                          need=MIN_VRAM_MB, env=CPU_ERLAUBT))
         return False
-    ok = (beenara.laden_quelle(con, quelle_big(), ordner(), client=client)
-          and beenara.laden_quelle(con, quelle_basis(), basis_ordner(), client=client))
+    ok = beenara.laden_quelle(con, quelle_big(), ordner(), client=client)
+    if ok and not GEMERGT:
+        ok = beenara.laden_quelle(con, quelle_basis(), basis_ordner(), client=client)
     if ok:
         schliessen()
+        if GEMERGT:
+            altes_weg(con)
     return ok
+
+
+#: Was ein Big bis v0.6 neben dem gemergten Modell liegen ließe — nur eigene Downloads.
+ALTLASTEN = ("basis", "lora.safetensors")
+
+
+def altes_weg(con=None) -> int:
+    """Nach dem Update auf ein gemergtes Big: das alte Basismodell (``basis/``, 4,6 GB) und den Adapter
+    wegräumen — beides hat PollySort selbst geladen, das neue Modell braucht es nicht mehr. Nur wenn das
+    neue Big vollständig und passend daliegt. Gibt die freigewordenen MB zurück."""
+    if not (GEMERGT and stand().passend):
+        return 0
+    frei = 0
+    for name in ALTLASTEN:
+        p = ordner() / name
+        try:
+            if p.is_dir():
+                frei += sum(f.stat().st_size for f in p.rglob("*") if f.is_file())
+                shutil.rmtree(p)
+            elif p.is_file():
+                frei += p.stat().st_size
+                p.unlink()
+        except OSError:                   # z. B. noch geöffnet — beim nächsten Laden wieder versuchen
+            continue
+    if frei and con is not None:
+        con.info(i18n.t("bb.alt.weg", mb=round(frei / 1_000_000)), "🧹")
+    return round(frei / 1_000_000)
 
 
 def einrichten(con, *, client=None) -> bool:
@@ -343,7 +413,7 @@ def oeffnen():
             from .beenara_big_laufzeit import BeeNaraBig
             # Auf der Grafikkarte nur, wenn sie reicht — mit der CPU-Erlaubnis und einer zu
             # kleinen Karte lieber langsam als ein Abbruch mitten im Lauf (Speicher voll).
-            _SITZUNGEN[schluessel] = BeeNaraBig(ordner(), base=str(basis_ordner()),
+            _SITZUNGEN[schluessel] = BeeNaraBig(ordner(), base=None if GEMERGT else str(basis_ordner()),
                                                 device=None if gpu_reicht() else "cpu",
                                                 threads=beenara.threads())
         return _SITZUNGEN[schluessel]
@@ -379,7 +449,9 @@ def bericht(cfg) -> list[tuple[str, str, str]]:
                                            need=MIN_VRAM_MB, env=CPU_ERLAUBT)))
     grund = warum_nicht(cfg)
     if grund is None:
-        zeilen.append(("honey", "⚡", i18n.t("bb.active.ja")))
+        bis = automatisch_bis()
+        text = i18n.t("bb.active.ja", bis=bis) if bis else i18n.t("bb.active.vorschlag")
+        zeilen.append(("honey", "⚡", text))
         zeilen.append(("info", "⚙️", i18n.t("bb.geraet.gpu" if auf_gpu() else "bb.geraet.cpu")))
     elif grund == "version":
         from . import modell_update
