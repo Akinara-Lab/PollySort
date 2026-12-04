@@ -1366,7 +1366,7 @@ class Dienst:
     # -- BeeNara Big — wie 'beenara big laden|entfernen' und 'beenara modell …' -------------
     @auftrag("beenara_big_laden")
     def beenara_big_laden(self) -> dict:
-        """Big-Teil, Basismodell (~4,6 GB) und Laufzeit holen — erst nach der GPU-Prüfung."""
+        """Big (ab v0.6.1 ein Modell, ~3,5 GB) und Laufzeit holen — erst nach der GPU-Prüfung."""
         from .. import beenara_big
         try:
             ok = beenara_big.einrichten(self.con)

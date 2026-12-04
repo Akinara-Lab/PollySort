@@ -847,19 +847,17 @@ _CATALOG: dict[str, dict[str, str]] = {
         "de": "Das große Modell für ganze Ordnerbäume (3 bis etwa 300 Ordner). Wo seine Kalibrierung "
               "es erlaubt, sortiert es selbst ein, wenn es sicher genug ist, sonst schlägt es den "
               "passenden Ordner vor. Bei Scans und Fotos sieht es auch das Seitenbild. Braucht eine "
-              "NVIDIA-Grafikkarte mit mindestens 8 GB; ca. 4,7 GB Download.",
+              "NVIDIA-Grafikkarte mit mindestens 8 GB; ca. 3,5 GB Download.",
         "en": "The large model for whole folder trees (3 to about 300 folders). Where its calibration "
               "allows it, it files on its own when it is sure enough, otherwise it suggests the right "
               "folder. For scans and photos it also sees the page image. Needs an NVIDIA graphics card "
-              "with at least 8 GB; about 4.7 GB download.",
+              "with at least 8 GB; about 3.5 GB download.",
     },
     "bb.status.ok": {"de": "Geladen: Version {version} · {mb} MB · {path}",
                      "en": "Downloaded: version {version} · {mb} MB · {path}"},
     "bb.status.none": {
-        "de": "Nicht geladen. 'beenara big laden' holt es von Hugging Face ({repo} und das "
-              "Basismodell, ca. {mb} MB).",
-        "en": "Not downloaded. 'beenara big pull' fetches it from Hugging Face ({repo} and the "
-              "base model, about {mb} MB).",
+        "de": "Nicht geladen. 'beenara big laden' holt es von Hugging Face ({repo}, ca. {mb} MB).",
+        "en": "Not downloaded. 'beenara big pull' fetches it from Hugging Face ({repo}, about {mb} MB).",
     },
     "bb.status.partial": {"de": "Unvollständig — 'beenara big laden' setzt den Download fort.",
                           "en": "Incomplete — 'beenara big pull' resumes the download."},
@@ -966,8 +964,8 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "Download failed: {err} — 'beenara big pull' tries again and resumes.",
     },
     "bb.remove.confirm": {
-        "de": "BeeNara Big ({mb} MB, mit Basismodell) von diesem Rechner entfernen? [j/N]: ",
-        "en": "Remove BeeNara Big ({mb} MB, with base model) from this computer? [y/N]: ",
+        "de": "BeeNara Big ({mb} MB) von diesem Rechner entfernen? [j/N]: ",
+        "en": "Remove BeeNara Big ({mb} MB) from this computer? [y/N]: ",
     },
     "bb.remove.done": {"de": "BeeNara Big entfernt.", "en": "BeeNara Big removed."},
     "bb.remove.none": {"de": "BeeNara Big ist nicht geladen — nichts zu entfernen.",
@@ -3151,7 +3149,7 @@ _CATALOG: dict[str, dict[str, str]] = {
     "web.toast.bn.failed": {"de": "BeeNara ist noch nicht bereit", "en": "BeeNara is not ready yet"},
     "web.toast.bn.failed.text": {"de": "Was fehlt, steht im Protokoll und in der Werkstatt.",
                                  "en": "What is missing is in the log and in the workshop."},
-    "web.btn.bb_pull": {"de": "Herunterladen (ca. 4,7 GB)", "en": "Download (about 4.7 GB)"},
+    "web.btn.bb_pull": {"de": "Herunterladen (ca. 3,5 GB)", "en": "Download (about 3.5 GB)"},
     "web.bb.chip.gpu": {"de": "GPU fehlt", "en": "no GPU"},
     "web.bb.modell": {"de": "Welches Modell sortiert", "en": "Which model sorts"},
     "web.bb.auto": {"de": "Automatisch", "en": "Automatic"},
@@ -3164,9 +3162,9 @@ _CATALOG: dict[str, dict[str, str]] = {
               "chosen model is downloaded; until then PollySort sorts as before.",
     },
     "web.bb.remove.text": {
-        "de": "BeeNara Big ({mb} MB, mit Basismodell) von diesem Rechner entfernen? Deine "
+        "de": "BeeNara Big ({mb} MB) von diesem Rechner entfernen? Deine "
               "Dokumente bleiben, wie sie sind.",
-        "en": "Remove BeeNara Big ({mb} MB, with base model) from this computer? Your documents "
+        "en": "Remove BeeNara Big ({mb} MB) from this computer? Your documents "
               "stay as they are.",
     },
     "web.run.bb.title": {"de": "BeeNara Big laden", "en": "Downloading BeeNara Big"},

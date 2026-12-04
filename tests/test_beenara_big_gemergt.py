@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 from test_beenara import Con
-from test_beenara_big import ZweiHubs
+from test_beenara_big import ADAPTER_REVISION, ZweiHubs
 
 from pollysort import beenara_big, i18n, modell_update
 
@@ -17,6 +17,13 @@ NEU = "f" * 40
 def gpu(monkeypatch):
     karte = {"name": "RTX A6000", "mb": 49140, "treiber": "591.44"}
     monkeypatch.setattr(beenara_big, "gpus", lambda: (karte,))
+
+
+def _adapter(monkeypatch) -> ZweiHubs:
+    """Vorher: ein PollySort bis v0.6 (Adapter + basis/) und der Hub dazu."""
+    monkeypatch.setattr(beenara_big, "GEMERGT", False)
+    monkeypatch.setattr(beenara_big, "REVISION", ADAPTER_REVISION)
+    return ZweiHubs()
 
 
 def _gemergt(monkeypatch, hub: ZweiHubs) -> None:
@@ -42,7 +49,7 @@ def test_gemergt_laedt_ohne_basismodell(gpu, monkeypatch):
 
 
 def test_update_vom_adapter_holt_das_neue_und_raeumt_die_alte_basis_weg(gpu, monkeypatch):
-    hub = ZweiHubs()
+    hub = _adapter(monkeypatch)
     with hub.client() as client:                           # ein Big bis v0.6: Adapter + basis/
         assert beenara_big.laden(Con(), client=client)
     d = beenara_big.ordner()
@@ -66,7 +73,7 @@ def test_update_vom_adapter_holt_das_neue_und_raeumt_die_alte_basis_weg(gpu, mon
 
 
 def test_aufraeumen_nur_wenn_das_neue_passt(gpu, monkeypatch):
-    hub = ZweiHubs()
+    hub = _adapter(monkeypatch)
     with hub.client() as client:
         assert beenara_big.laden(Con(), client=client)
     assert beenara_big.altes_weg() == 0, "ohne gemergtes Big wird nichts angefasst"
