@@ -236,7 +236,8 @@ class ZweiHubs:
     def __init__(self):
         self.repos = {
             (beenara_big.REPO, beenara_big.REVISION): (
-                *beenara_big.PFLICHT, *beenara_big.BEILAGEN, "README.md"),
+                *(beenara_big.PFLICHT_GEMERGT if beenara_big.GEMERGT else beenara_big.PFLICHT),
+                *beenara_big.BEILAGEN, "README.md"),
             (beenara_big.BASIS_REPO, beenara_big.BASIS_REVISION): (
                 *beenara_big.BASIS_PFLICHT, *beenara_big.BASIS_BEILAGEN, "vocab.json"),
         }
@@ -270,7 +271,18 @@ def gpu(monkeypatch):
     monkeypatch.setattr(beenara_big, "gpus", lambda: (karte,))
 
 
-def test_laedt_beide_teile_aus_ihrem_commit(gpu):
+#: Big v0.6 (Hub-Commit 76328b5): das letzte Big als Adapter + Basismodell.
+ADAPTER_REVISION = "76328b55dcebd7c0243bbff2082f2abe2105ea41"
+
+
+@pytest.fixture
+def adapter(monkeypatch):
+    """Ein PollySort, das auf ein Big bis v0.6 abgestimmt ist (Adapter + Basismodell in ``basis/``)."""
+    monkeypatch.setattr(beenara_big, "GEMERGT", False)
+    monkeypatch.setattr(beenara_big, "REVISION", ADAPTER_REVISION)
+
+
+def test_laedt_beide_teile_aus_ihrem_commit(gpu, adapter):
     hub = ZweiHubs()
     with hub.client() as client:
         assert beenara_big.laden(Con(), client=client)
@@ -286,7 +298,7 @@ def test_laedt_beide_teile_aus_ihrem_commit(gpu):
     assert len(hub.geladen()) == len(geladen), "zweites Laden fragt nicht einmal nach"
 
 
-def test_ohne_basismodell_unvollstaendig(gpu):
+def test_ohne_basismodell_unvollstaendig(gpu, adapter):
     hub = ZweiHubs()
     del hub.repos[(beenara_big.BASIS_REPO, beenara_big.BASIS_REVISION)]
     with hub.client() as client:

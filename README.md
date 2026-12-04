@@ -220,7 +220,7 @@ All of these are optional; PollySort sorts without them.
 | | What | How |
 |---|---|---|
 | <img src="docs/bilder/icons/biene.svg" width="28" alt=""> | **BeeNara**, the local sorting model (~370 MB, CPU, offline) | Tick it in the setup, use **Workshop → BeeNara → Download** in the app, or type `beenara pull` in the console. Its runtime (`onnxruntime`, `tokenizers`, `numpy`) is installed with it |
-| <img src="docs/bilder/icons/chip.svg" width="28" alt=""> | **BeeNara Big** for large folder trees (~4.7 GB, NVIDIA GPU with 8 GB or more) | **Workshop → BeeNara → BeeNara Big → Download**, or `beenara big pull` in the console. It checks the graphics card first and installs PyTorch with CUDA to match your driver |
+| <img src="docs/bilder/icons/chip.svg" width="28" alt=""> | **BeeNara Big** for large folder trees (~3.5 GB, NVIDIA GPU with 8 GB or more) | **Workshop → BeeNara → BeeNara Big → Download**, or `beenara big pull` in the console. It checks the graphics card first and installs PyTorch with CUDA to match your driver |
 | <img src="docs/bilder/icons/lupe.svg" width="28" alt=""> | **Text recognition (OCR)** for scanned PDFs and photos (~32 MB, CPU, offline) | **Workshop → Text recognition → Download**, or `ocr pull` in the console. Without it, scans and photos have no local text: memory and BeeNara cannot file them |
 | <img src="docs/bilder/icons/haus.svg" width="28" alt=""> | **Ollama** for *local* mode: full AI analysis on your own machine | Install [Ollama](https://ollama.com) and start it. Both models then come with one click each: **Workshop → Ollama → Download** for the language model `qwen3.5:9b` (~6.6 GB) and the memory model (RAG) `nomic-embed-text-v2-moe` (~1 GB), or `ollama pull` in the PollySort console for whatever is missing |
 | <img src="docs/bilder/icons/route.svg" width="28" alt=""> | **OpenRouter** for *cloud* mode: best quality, paid per use | Create a key on [openrouter.ai](https://openrouter.ai) and enter it with `key set` in the console |
@@ -519,7 +519,7 @@ list the **English alias** first and the original **German** name in parentheses
 | `person <name> <cat,..>` | Set responsibility in the background |
 | `doctor` | Health check: Python, AI provider, local models, BeeNara, database, extraction extras, memory |
 | `beenara [pull\|on\|off\|remove]` (`beenara [laden\|an\|aus\|entfernen]`) | [BeeNara](#beenara-the-local-deciders), the local decider model: download it with its runtime (~370 MB, checksum-verified, resumes after an interruption) · switch it on/off · remove it. Without an argument: is it sorting, and if not, why |
-| `beenara big [pull\|remove]` (`beenara big [laden\|entfernen]`) | [BeeNara Big](#beenara-big-whole-folder-trees): check the graphics card, download it (~4.7 GB) with PyTorch/CUDA · remove it. Without an argument: is it ready, and on the GPU or the CPU |
+| `beenara big [pull\|remove]` (`beenara big [laden\|entfernen]`) | [BeeNara Big](#beenara-big-whole-folder-trees): check the graphics card, download it (~3.5 GB) with PyTorch/CUDA · remove it. Without an argument: is it ready, and on the GPU or the CPU |
 | `beenara model <auto\|small\|big>` (`beenara modell <auto\|klein\|big>`) | Which model sorts when both are there: **auto** (BeeNara for 3–9 folders, Big for more) · only BeeNara · only Big |
 | `ollama [pull [language\|memory\|<model>]]` (`ollama [laden [sprache\|gedaechtnis\|<modell>]]`) | The two Ollama models for *local* mode: without an argument, is Ollama running and which of the language model and the memory model (RAG) it has · `pull` downloads what is missing, through Ollama with progress · `pull language` / `pull memory` one of them · `pull <model>` any other Ollama model, e.g. `ollama pull qwen3.5:9b` as `doctor` suggests |
 | `language <de\|en>` (`sprache`, `lang`) | Switch UI language |
@@ -600,13 +600,13 @@ are calibrated, and are far better than small LLMs at noticing that **no** folde
 open (Apache-2.0) on Hugging Face:
 [**BeeNara collection**](https://huggingface.co/collections/Kwokou/beenara-local-document-sorting).
 
-| | <img src="docs/bilder/icons/biene.svg" width="28" alt=""> [**BeeNara**](https://huggingface.co/Kwokou/BeeNara) v0.4 | <img src="docs/bilder/icons/chip.svg" width="28" alt=""> [**BeeNara Big**](https://huggingface.co/Kwokou/BeeNara-Big) v0.6 |
+| | <img src="docs/bilder/icons/biene.svg" width="28" alt=""> [**BeeNara**](https://huggingface.co/Kwokou/BeeNara) v0.4 | <img src="docs/bilder/icons/chip.svg" width="28" alt=""> [**BeeNara Big**](https://huggingface.co/Kwokou/BeeNara-Big) v0.6.1 |
 |---|---|---|
 | **For** | 3 to 9 folders | whole folder trees, 3 to about 300 folders (trained up to 500) |
 | **Runs on** | any CPU, about 0.2–0.3 s per document on a laptop | an NVIDIA GPU with 8 GB or more |
-| **Download** | ~370 MB (ONNX, 8-bit) | ~4.7 GB (adapter 122 MB + base model 4.6 GB) |
+| **Download** | ~370 MB (ONNX, 8-bit) | ~3.5 GB (one model, the adapter merged in) |
 | **Files on its own** | yes, when it is calibrated to be wrong in at most 1 % of such cases | the same, in trees of 3–199 folders; with more folders every answer is a **suggestion** in review |
-| **Built on** | [mmBERT-base](https://huggingface.co/jhu-clsp/mmBERT-base) | [Qwen3.5-2B-Base](https://huggingface.co/Qwen/Qwen3.5-2B-Base) with LoRA |
+| **Built on** | [mmBERT-base](https://huggingface.co/jhu-clsp/mmBERT-base) | [Qwen3.5-2B-Base](https://huggingface.co/Qwen/Qwen3.5-2B-Base) with LoRA, 16 of its 24 layers |
 
 <p align="center">
   <picture>
@@ -668,27 +668,29 @@ open (Apache-2.0) on Hugging Face:
 ### BeeNara Big: whole folder trees
 
 - **Sees the whole tree at once.** One pass over up to ~300 folders, with the start and end of
-  the document (up to 2,048 tokens). On held-out trees it finds the right folder in **92–93 %**
+  the document (up to 2,048 tokens). On held-out trees it finds the right folder in **92–94 %**
   (3–24 folders), **89–91 %** (25–199) and **66 %** (200 and more) of the cases, **87 %**
   overall ([model card](https://huggingface.co/Kwokou/BeeNara-Big)).
-- **Files on its own in trees of up to 199 folders.** v0.6 has risk thresholds for five sizes:
+- **Files on its own in trees of up to 199 folders.** v0.6.1 has risk thresholds for five sizes:
   with 3–9 folders it files **54 %** of the tasks automatically (none of those wrong), with
-  10–24 folders **39 %** (0.6 %), with 25–49 **43 %** (none), with 50–99 **29 %** (none) and
+  10–24 folders **39 %** (0.6 %), with 25–49 **43 %** (none), with 50–99 **28 %** (none) and
   with 100–199 **43 %** (0.6 %). For 200 folders and more its calibration found no threshold
   that keeps automatic decisions at ≤ 1 % wrong, so every answer there becomes a review with its
   favourite.
-- **Lighter, and better on real documents.** v0.6 uses only 16 of the 24 layers of its base
-  model: about 20 % faster on a graphics card, 30 % on a CPU, and 5.1 instead of 5.8 GB of
-  graphics memory for a tree of 644 folders. In a check with 35 real, already filed documents
-  (12 invoices, also as scans and photos, with the owner's own folders) it put the right folder
-  first for 31 of them (v0.5: 24) and filed none into a wrong folder (v0.5: 6). With the folder
+- **Lighter, and better on real documents.** Since v0.6 it uses only 16 of the 24 layers of
+  its base model: about 20 % faster on a graphics card, 30 % on a CPU, and 5.1 instead of 5.8 GB
+  of graphics memory for a tree of 644 folders. v0.6.1 is the same model as one file with the
+  adapter merged in: 3.5 GB to download instead of 4.7 GB, the same answers (on its benchmark
+  86.7 % right, like v0.6), and a little faster again. In a check with 35 real, already filed
+  documents (12 invoices, also as scans and photos, with the owner's own folders) it put the right
+  folder first for 32 of them (v0.5: 24) and filed none into a wrong folder (v0.5: 6). With the folder
   descriptions PollySort builds from what is already in a folder, it was 34 of 35, and it filed
   20 on its own, all correctly. On the synthetic benchmark it is a little behind v0.5: it files
   fewer tasks in small trees on its own (54 % instead of 72 % with 3–9 folders) and notices a
   missing folder less often (80 % instead of 86 %).
 - **Asks when two folders fit equally well.** Since v0.5 it is trained on documents that belong
   to two folders at once. In such cases it splits its confidence between them and asks; in the
-  benchmark v0.6 filed 3 of 152 such documents on its own (v0.5: 1).
+  benchmark v0.6.1 filed 3 of 152 such documents on its own, like v0.6 (v0.5: 1).
 - **Reads scans and photos with their page.** With text recognition loaded (`ocr pull`), a
   scanned PDF or a photo reaches Big as recognised text plus the first page as an image — Big was
   trained with page images. On the 70 test documents rendered as scans and phone photos
@@ -698,9 +700,10 @@ open (Apache-2.0) on Hugging Face:
   scans or photos. The image costs about 1 s per document on a laptop GPU; on the CPU Big stays
   with the text.
 - **Needs a graphics card.** `beenara big pull` (or the Workshop) first checks for an NVIDIA GPU
-  with at least 8 GB, then downloads the adapter and the base model from fixed commits with
-  checksums, and installs PyTorch with CUDA to match your driver. On a laptop GPU (RTX PRO 1000,
-  8 GB) v0.6 needs about 0.2 s per document, 1 s with a page image, and at most about 5 GB of
+  with at least 8 GB, then downloads the model from a fixed commit with checksums, and installs
+  PyTorch with CUDA to match your driver. If you already have Big v0.6, the update downloads the
+  new model and then deletes the old adapter and base model (4.6 GB). On a laptop GPU (RTX PRO
+  1000, 8 GB) v0.6.1 needs about 0.2 s per document, 1 s with a page image, and at most about 5 GB of
   graphics memory. On a CPU it needs seconds to minutes per document;
   `POLLYSORT_BEENARA_BIG_CPU=1` allows that anyway.
 - **Local mode with Ollama:** both share the graphics memory. With 8 GB, a large Ollama model

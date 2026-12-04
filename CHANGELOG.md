@@ -15,8 +15,14 @@ sichtbar ist der Produktname PollySort.
   und sortiert bei 3 bis 199 Ordnern selbst ein (bisher 3–49). Auf echten, schon abgelegten
   Dokumenten deutlich besser als v0.5 (31 statt 24 von 35 mit dem richtigen Ordner vorn, keins statt
   6 falsch einsortiert); auf den synthetischen Testaufgaben etwas dahinter: bei 3–9 Ordnern sortiert
-  es 54 % statt 72 % selbst ein und erkennt „keiner passt“ in 80 % statt 86 % der Fälle. Wer Big schon
-  hat, lädt nur 122 MB nach; das Basismodell bleibt dasselbe.
+  es 54 % statt 72 % selbst ein und erkennt „keiner passt“ in 80 % statt 86 % der Fälle.
+- **BeeNara Big v0.6.1** (Hugging Face, Tag `v0.6.1`, Commit `2ae3f7c`): dasselbe Modell wie v0.6 als
+  EINE Datei — der Adapter in die Gewichte eingerechnet, nur die 16 genutzten Schichten. 3,5 GB
+  Download statt 4,7 GB (Adapter + Basismodell), dieselben Antworten (Benchmark 86,7 % wie v0.6;
+  App und Hub-Lader rechnen auf den Hub-Dateien bitgleich) und etwas schneller. Wer Big v0.6 oder
+  älter hat, bekommt beim nächsten Start das neue Modell (wenn das automatische Update an ist);
+  danach löscht PollySort das alte Basismodell (`basis/`, 4,6 GB) und den Adapter — nur, wenn das
+  neue vollständig und geprüft daliegt.
 - **„Sonstiges“ ist jetzt ein echtes Ziel.** Sagt BeeNara (klein oder Big) „keiner passt“ und das
   Projekt hat genau einen Sammelordner (Sonstiges, Diverses, Verschiedenes, Misc, Other …, auch mit
   Nummer davor wie `99_Sonstiges`), kommt das Dokument dorthin: selbst einsortiert, wenn BeeNara

@@ -1,22 +1,22 @@
 """BeeNara Big — das große Entscheider-Modell für ganze Ordnerbäume: holen, prüfen, öffnen.
 
-BeeNara Big (https://huggingface.co/Kwokou/BeeNara-Big, v0.6) liest den ganzen Ordnerbaum — 3 bis
+BeeNara Big (https://huggingface.co/Kwokou/BeeNara-Big, v0.6.1) liest den ganzen Ordnerbaum — 3 bis
 etwa 300 Ordner, trainiert bis 500 — und schlägt den passenden Ordner vor. Es ist Qwen3.5-2B-Base
-(ab v0.6 nur die ersten 16 der 24 Schichten) mit LoRA und einem kleinen Entscheidungskopf und braucht
-eine NVIDIA-GPU mit mindestens 8 GB. Selbst einsortieren darf es nur, wo seine Kalibrierung eine
-Risiko-Schwelle hat — in v0.6 bei 3 bis 199 Ordnern (:func:`automatisch_bis` liest es aus dem
-geladenen Modell); sonst wird, was Big entscheidet, eine Rückfrage mit seinem Favoriten.
+(ab v0.6 nur die ersten 16 der 24 Schichten) mit eingerechneter LoRA und einem kleinen Entscheidungskopf
+und braucht eine NVIDIA-GPU mit mindestens 8 GB. Selbst einsortieren darf es nur, wo seine Kalibrierung
+eine Risiko-Schwelle hat — in v0.6/v0.6.1 bei 3 bis 199 Ordnern (:func:`automatisch_bis` liest es aus
+dem geladenen Modell); sonst wird, was Big entscheidet, eine Rückfrage mit seinem Favoriten.
 
-Zwei Teile, beide auf festem Commit und mit Prüfsumme geladen — dieselbe Logik wie BeeNara
-(:func:`pollysort.beenara.laden_quelle`):
-
-* der Big-Teil (LoRA, Kopf, Kalibrierung, Tokenizer, ~122 MB) aus :func:`quelle_big`,
-* das Basismodell Qwen3.5-2B-Base (~4,6 GB) aus :func:`quelle_basis` nach ``basis/``.
+Ab v0.6.1 EIN Teil, auf festem Commit und mit Prüfsumme geladen — dieselbe Logik wie BeeNara
+(:func:`pollysort.beenara.laden_quelle`): das gemergte Modell mit Kopf, Kalibrierung und Tokenizer
+(~3,5 GB) aus :func:`quelle_big`. Bis v0.6 waren es zwei: der Big-Teil (LoRA, Kopf, ~122 MB) und das
+Basismodell Qwen3.5-2B-Base (~4,6 GB) aus :func:`quelle_basis` in ``basis/`` — nach dem Update räumt
+:func:`altes_weg` beides weg.
 
 Ablage: ``~/.pollysort/modelle/BeeNara-Big/``. Die Laufzeit (torch mit CUDA, transformers,
-peft, …) ist das Extra ``pollysort[beenara-big]``; ``beenara big laden`` installiert sie, torch
-aus dem PyTorch-Index passend zum Grafiktreiber. Welches Modell sortiert, entscheidet die
-Einstellung ``beenara_modell`` (siehe :func:`pollysort.entscheidung.beenara_modell_fuer`).
+peft für Adapter-Versionen bis v0.6, …) ist das Extra ``pollysort[beenara-big]``; ``beenara big laden``
+installiert sie, torch aus dem PyTorch-Index passend zum Grafiktreiber. Welches Modell sortiert,
+entscheidet die Einstellung ``beenara_modell`` (siehe :func:`pollysort.entscheidung.beenara_modell_fuer`).
 """
 
 from __future__ import annotations
@@ -38,24 +38,24 @@ from . import beenara, config, i18n
 from .beenara import Quelle, Stand, stand_in
 
 REPO = "Kwokou/BeeNara-Big"
-#: BeeNara Big v0.6 (Hub-Commit vom 2026-12-03, Tag ``v0.6``; v0.5 war 56f3ea7, v0.4 575cd42,
-#: v0.3 64266f0). v0.6 rechnet mit 16 der 24 Schichten der Basis (``schichten`` in
-#: ``big_config.json``) und sortiert bei 3–199 Ordnern selbst ein (v0.5: 3–49), darüber schlägt es
-#: vor; die Schwellen und Buckets stehen in der Kalibrierung. Paritätstest am 2026-12-03: 12 Eingaben
-#: mit 5 bis 30 Ordnern, CPU fp32, bitgleich mit dem Hub-Lader.
-#: Wer diesen Wert anhebt, prüft vorher die Laufzeit gegen das neue Modell (Paritätstest) — wie bei
-#: BeeNara.
-REVISION = "76328b55dcebd7c0243bbff2082f2abe2105ea41"
+#: BeeNara Big v0.6.1 (Hub-Commit vom 2026-12-04, Tag ``v0.6.1``; v0.6 war 76328b5, v0.5 56f3ea7,
+#: v0.4 575cd42, v0.3 64266f0). v0.6.1 ist v0.6 als EIN Modell: LoRA in float64 eingerechnet, nur die
+#: 16 genutzten Schichten, ohne MTP-Kopf (``gemergt`` in ``big_config.json``), neu kalibriert; es
+#: sortiert wie v0.6 bei 3–199 Ordnern selbst ein, darüber schlägt es vor. Paritätstest am 2026-12-04:
+#: 12 Eingaben mit 5 bis 30 Ordnern, CPU fp32, auf den Dateien des Hub-Commits bitgleich mit dem
+#: Hub-Lader. Wer diesen Wert anhebt, prüft vorher die Laufzeit gegen das neue Modell (Paritätstest) —
+#: wie bei BeeNara.
+REVISION = "2ae3f7c4a61697744a8b17662d4d6703bbc81b3e"
 #: Der Versions-Tag dieses Commits auf dem Hub (siehe :data:`pollysort.beenara.VERSION`).
-VERSION = "v0.6"
+VERSION = "v0.6.1"
 BASIS_REPO = "Qwen/Qwen3.5-2B-Base"
 #: Genau die Basis, auf der Big trainiert wurde (steht auch in ``big_config.json``).
 BASIS_REVISION = "b1485b2fa6dfa1287294f269f5fb618e03d52d7c"
 
 #: Ab v0.6.1 kommt Big als EIN Modell: LoRA eingerechnet, 16 Schichten, ohne MTP-Kopf (``gemergt`` in
 #: ``big_config.json``) — ohne eigenes Basismodell. Bis v0.6 lag die Basis daneben in ``basis/``; nach dem
-#: Update räumt :func:`laden` sie weg. Steht auf ``True``, sobald :data:`REVISION` ein gemergtes Big ist.
-GEMERGT = False
+#: Update räumt :func:`laden` sie weg. Steht auf ``True``, solange :data:`REVISION` ein gemergtes Big ist.
+GEMERGT = True
 
 #: Bis v0.6: Adapter (LoRA) + Kopf; das Basismodell kommt aus :func:`quelle_basis`.
 PFLICHT = ("big_config.json", "kopf.safetensors", "lora.safetensors", "kalibrierung.json",
@@ -76,9 +76,10 @@ PAKETE = ("torch>=2.14", "transformers>=5.17", "peft>=0.21", "safetensors>=0.8",
           "pillow>=10")
 _MODULE = ("torch", "transformers", "peft", "safetensors", "tokenizers", "PIL")
 
-#: Für Texte vor jeder Netzanfrage: Big-Teil + Basismodell.
-UNGEFAEHR_MB = 4_670
-#: So viel Grafikspeicher braucht Big in bf16 bei großen Bäumen (Gewichte 4,6 GB + Aktivierungen).
+#: Für Texte vor jeder Netzanfrage: das gemergte Modell mit allem (bis v0.6: Big-Teil + Basismodell, 4.670).
+UNGEFAEHR_MB = 3_550
+#: So viel Grafikspeicher braucht Big in bf16 bei großen Bäumen (gemessen v0.6.1: Spitze 5,0 GB bei 644
+#: Ordnern / 16.250 Token; Gewichte 3,5 GB + Aktivierungen) — mit Luft für Treiber und Desktop.
 MIN_VRAM_MB = 8_000
 #: Ohne passende GPU trotzdem laden (rechnet dann auf der CPU — Sekunden bis Minuten je Dokument).
 CPU_ERLAUBT = "POLLYSORT_BEENARA_BIG_CPU"
@@ -394,8 +395,8 @@ def altes_weg(con=None) -> int:
 
 
 def einrichten(con, *, client=None) -> bool:
-    """Alles, was Big zum Sortieren braucht: Big-Teil und Basismodell, dann die Laufzeit.
-    Das ist ``beenara big laden`` und der Knopf in der Werkstatt."""
+    """Alles, was Big zum Sortieren braucht: das Modell (bis v0.6 Big-Teil und Basismodell), dann die
+    Laufzeit. Das ist ``beenara big laden`` und der Knopf in der Werkstatt."""
     return laden(con, client=client) and laufzeit_installieren(con)
 
 
