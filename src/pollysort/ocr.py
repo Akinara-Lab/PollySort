@@ -27,9 +27,12 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import json
+import os
 import shutil
 import threading
 from collections import OrderedDict
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import beenara, config, i18n
@@ -72,6 +75,16 @@ MAX_KANTE = 2500
 TEXTEBENE_MIN = 20
 #: Höchstens so viele Pixel hat ein Seitenbild für BeeNara Big (wie ``bild_max_pixel`` im Training).
 BILD_MAX_PIXEL = 1_482_752
+#: Ab dieser Zuversicht (RapidOCR-Score, 0–1) zählt eine Zeile zum Text. RapidOCR liefert hier alle
+#: Zeilen (``Global.text_score`` 0) — so sieht die Lesegüte auch, was es selbst verworfen hätte; 0,5 ist
+#: RapidOCRs eigene Grenze, der Text bleibt also derselbe wie vorher. Gemessen am 2026-12-09: Eine
+#: höhere Grenze (0,6–0,8) senkt die Zeichenfehler nicht und ändert nichts an den Entscheidungen von
+#: BeeNara und Big, auch nicht auf verschlechterten Fotos.
+ZEILE_MIN = 0.5
+#: Unterordner von ``.honig``, in dem die Ergebnisse je Dateiinhalt liegen (nur lokal, nie hochgeladen).
+CACHE_ORDNER = "ocr"
+#: Was ein gespeichertes Ergebnis gültig macht — ändert sich etwas davon, wird neu gelesen.
+FASSUNG = {"format": 1, "version": VERSION, "dpi": DPI, "seiten": MAX_SEITEN, "kante": MAX_KANTE}
 
 
 def quelle() -> Quelle:
@@ -201,12 +214,90 @@ def bericht(cfg) -> list[tuple[str, str, str]]:
 # --------------------------------------------------------------------------- #
 #  Lesen
 # --------------------------------------------------------------------------- #
+@dataclass(frozen=True)
+class Zeile:
+    """Ein Textstück, wie RapidOCR es findet — meist eine Zeile, bei Spalten auch ein Zeilenteil."""
+
+    text: str
+    #: Seite, 0 = die erste.
+    seite: int
+    #: ``(x0, y0, x1, y1)`` in Pixeln des gelesenen Seitenbilds, achsenparallel — genau RapidOCRs Werte,
+    #: ungerundet: Das Fügen zu Zeilen (:func:`zeilen`) hängt an Gleichständen auf den halben Pixel.
+    rahmen: tuple[float, float, float, float]
+    #: Schrifthöhe in Pixeln — Mittel der beiden senkrechten Kanten, damit eine schiefe Seite sie nicht
+    #: aufbläht (anders als ``y1 - y0``).
+    schrift: float
+    #: Zuversicht von RapidOCR (0–1).
+    konfidenz: float
+    #: ``(breite, hoehe)`` der Seite in Pixeln.
+    seitengroesse: tuple[int, int]
+
+    @property
+    def box(self) -> tuple[float, float, float, float]:
+        """Der Rahmen als Anteil an Breite und Höhe der Seite (0–1)."""
+        w, h = self.seitengroesse
+        x0, y0, x1, y1 = self.rahmen
+        return (x0 / w, y0 / h, x1 / w, y1 / h)
+
+    @property
+    def hoehe(self) -> float:
+        """Die Zeilenhöhe als Anteil an der Seitenhöhe."""
+        return self.schrift / self.seitengroesse[1]
+
+
+@dataclass
+class Ergebnis:
+    """Was die OCR von einer Datei gelesen hat — mehr als der Text: wo jede Zeile steht, wie groß sie
+    ist und wie sicher sie gelesen wurde. Lässt sich als JSON ablegen (:meth:`als_dict`)."""
+
+    #: ``(breite, hoehe)`` in Pixeln je gelesener Seite.
+    seiten: list[tuple[int, int]] = field(default_factory=list)
+    zeilen: list[Zeile] = field(default_factory=list)
+
+    def gueltige(self) -> list[Zeile]:
+        """Die Zeilen, die zum Text zählen (ab :data:`ZEILE_MIN`)."""
+        return [z for z in self.zeilen if z.konfidenz >= ZEILE_MIN]
+
+    def text(self) -> str | None:
+        """Der Text wie bisher: je Seite :func:`zeilen`, Seiten durch Leerzeilen getrennt; ``None``
+        unter drei Zeichen."""
+        teile = []
+        for i in range(len(self.seiten)):
+            auf_seite = [z for z in self.gueltige() if z.seite == i]
+            t = zeilen([[(x0, y0), (x1, y0), (x1, y1), (x0, y1)] for x0, y0, x1, y1 in
+                        (z.rahmen for z in auf_seite)], [z.text for z in auf_seite])
+            if t.strip():
+                teile.append(t)
+        gelesen = "\n\n".join(teile)
+        return gelesen if len(gelesen.strip()) >= 3 else None
+
+    @property
+    def guete(self) -> float | None:
+        """Lesegüte des Dokuments: die mittlere Zuversicht je Zeichen über ALLE gefundenen Zeilen, auch
+        die verworfenen. ``None``: nichts gefunden."""
+        n = sum(len(z.text) for z in self.zeilen)
+        if not n:
+            return None
+        return sum(len(z.text) * z.konfidenz for z in self.zeilen) / n
+
+    def als_dict(self) -> dict:
+        return {"fassung": FASSUNG, "seiten": [list(s) for s in self.seiten],
+                "zeilen": [[z.text, z.seite, list(z.rahmen), z.schrift, z.konfidenz] for z in self.zeilen]}
+
+    @classmethod
+    def aus_dict(cls, d: dict) -> Ergebnis:
+        seiten = [(int(w), int(h)) for w, h in d["seiten"]]
+        return cls(seiten, [Zeile(t, int(s), tuple(float(v) for v in r), float(h), float(k), seiten[int(s)])
+                            for t, s, r, h, k in d["zeilen"]])
+
+
 _ENGINE = None
 _SPERRE = threading.Lock()
-#: Gelesene Texte je Dateiinhalt (SHA-256): Vorschau, Anwenden, BeeNara und Nacherfassung lesen
-#: dieselbe Datei — die OCR soll sie nur einmal lesen.
-_TEXTE: OrderedDict[str, str | None] = OrderedDict()
-_TEXTE_MAX = 256
+#: Gelesenes je Dateiinhalt (SHA-256): Vorschau, Anwenden, BeeNara und Nacherfassung lesen dieselbe
+#: Datei — die OCR soll sie nur einmal lesen. Dazu liegt jedes Ergebnis im Projekt (:func:`_cache_datei`),
+#: damit es auch einen Neustart übersteht.
+_ERGEBNISSE: OrderedDict[str, Ergebnis | None] = OrderedDict()
+_ERGEBNISSE_MAX = 256
 
 
 #: Der letzte Fehler beim Lesen — :func:`text` wirft nie, der Stand (:func:`bericht`) zeigt ihn.
@@ -223,7 +314,8 @@ def oeffnen():
         d = ordner()
         enums = {k: (OCRVersion(v) if k.endswith("ocr_version") else ModelType(v))
                  for k, v in _EINSTELLUNGEN.items()}
-        params = {"Global.log_level": "error", **enums,
+        # text_score 0: alle Zeilen zurück, auch die unsicheren — ZEILE_MIN filtert selbst.
+        params = {"Global.log_level": "error", "Global.text_score": 0.0, **enums,
                   "Det.model_path": str(d / "det.onnx"), "Cls.model_path": str(d / "cls.onnx"),
                   "Rec.model_path": str(d / "rec.onnx"),
                   "EngineConfig.onnxruntime.intra_op_num_threads": beenara.threads()}
@@ -236,7 +328,7 @@ def schliessen() -> None:
     with _SPERRE:
         _ENGINE = None
         _FEHLER = None
-        _TEXTE.clear()
+        _ERGEBNISSE.clear()
 
 
 def ist_bild(path: Path, mime_type: str | None = None) -> bool:
@@ -327,12 +419,22 @@ def zeilen(boxen, texte) -> str:
     return "\n".join(out)
 
 
-def _lesen(bild) -> str:
+def _lesen(bild, seite: int = 0) -> list[Zeile]:
+    """Eine Seite lesen — die Werte genau so, wie RapidOCR sie liefert: Ein frisch gelesenes Ergebnis
+    ist dasselbe, das später aus dem Cache kommt, und gibt denselben Text wie vor dem Ergebnis-Objekt."""
     import numpy as np
-    res = oeffnen()(np.asarray(bild))
+    feld = np.asarray(bild)
+    res = oeffnen()(feld)
     if res.boxes is None or res.txts is None:
-        return ""
-    return zeilen(res.boxes, res.txts)
+        return []
+    groesse = (int(feld.shape[1]), int(feld.shape[0]))
+    out = []
+    for box, txt, score in zip(res.boxes, res.txts, res.scores):
+        (ax, ay), (bx, by), (cx, cy), (dx, dy) = [(float(p[0]), float(p[1])) for p in box]
+        schrift = (((dx - ax) ** 2 + (dy - ay) ** 2) ** 0.5 + ((cx - bx) ** 2 + (cy - by) ** 2) ** 0.5) / 2
+        out.append(Zeile(str(txt), seite, (min(ax, bx, cx, dx), min(ay, by, cy, dy), max(ax, bx, cx, dx),
+                                           max(ay, by, cy, dy)), round(schrift, 2), float(score), groesse))
+    return out
 
 
 def _schluessel(path: Path) -> str | None:
@@ -346,34 +448,97 @@ def _schluessel(path: Path) -> str | None:
     return h.hexdigest()
 
 
-def text(path: Path, mime_type: str | None = None) -> str | None:
-    """Der per OCR gelesene Text der ersten :data:`MAX_SEITEN` Seiten — ``None``, wenn die OCR nicht
-    bereit ist, die Datei kein Bild/PDF ist oder nichts Lesbares darauf steht. Wirft nie: eine
+def _projekt_von(path: Path) -> Path | None:
+    """Das Projekt, in dem die Datei liegt (der nächste Ordner darüber mit ``.honig/hive.toml``)."""
+    for d in path.resolve().parents:
+        if config.is_setup(d):
+            return d
+    return None
+
+
+def _cache_datei(path: Path, schluessel: str) -> Path | None:
+    """Wo das Ergebnis im Projekt liegt — neben den anderen Speichern in ``.honig``. ``None`` außerhalb
+    eines Projekts (dann nur im Speicher)."""
+    try:
+        projekt = _projekt_von(path)
+    except OSError:
+        return None
+    return config.honig(projekt) / CACHE_ORDNER / f"{schluessel}.json" if projekt else None
+
+
+def _cache_lesen(datei: Path | None) -> Ergebnis | None:
+    if datei is None:
+        return None
+    try:
+        d = json.loads(datei.read_text(encoding="utf-8"))
+        return Ergebnis.aus_dict(d) if d.get("fassung") == FASSUNG else None
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+
+
+def _cache_schreiben(datei: Path | None, ergebnis: Ergebnis) -> None:
+    """Atomar ablegen; geht das nicht (schreibgeschützt, voll), bleibt es beim Speicher."""
+    if datei is None:
+        return
+    tmp = datei.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        datei.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps(ergebnis.als_dict(), ensure_ascii=False, separators=(",", ":")),
+                       encoding="utf-8")
+        os.replace(tmp, datei)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+
+
+def _merken(schluessel: str, ergebnis: Ergebnis | None) -> None:
+    with _SPERRE:
+        _ERGEBNISSE[schluessel] = ergebnis
+        _ERGEBNISSE.move_to_end(schluessel)
+        while len(_ERGEBNISSE) > _ERGEBNISSE_MAX:
+            _ERGEBNISSE.popitem(last=False)
+
+
+def lesen(path: Path, mime_type: str | None = None) -> Ergebnis | None:
+    """Die ersten :data:`MAX_SEITEN` Seiten per OCR lesen — mit Lage, Höhe und Zuversicht jeder Zeile.
+    ``None``, wenn die OCR nicht bereit ist, die Datei kein Bild/PDF ist oder das Lesen scheitert.
+    Jede Datei wird nur einmal gelesen: erst der Speicher, dann der Cache im Projekt. Wirft nie: eine
     kaputte Datei darf den Lauf nicht anhalten."""
     path = Path(path)
     if not (ist_bild(path, mime_type) or ist_pdf(path, mime_type)) or not bereit():
         return None
     schluessel = _schluessel(path)
-    with _SPERRE:
-        if schluessel is not None and schluessel in _TEXTE:
-            _TEXTE.move_to_end(schluessel)
-            return _TEXTE[schluessel]
+    if schluessel is not None:
+        with _SPERRE:
+            if schluessel in _ERGEBNISSE:
+                _ERGEBNISSE.move_to_end(schluessel)
+                return _ERGEBNISSE[schluessel]
+        datei = _cache_datei(path, schluessel)
+        ergebnis = _cache_lesen(datei)
+        if ergebnis is not None:
+            _merken(schluessel, ergebnis)
+            return ergebnis
     global _FEHLER
     try:
         seiten = _seiten(path, mime_type)
         # Eine Engine für alle Threads (Ultra Swarm): ONNX rechnet ohnehin mit mehreren Kernen.
         with _SPERRE:
-            gelesen = "\n\n".join(t for t in (_lesen(s) for s in seiten) if t.strip())
+            ergebnis = Ergebnis([s.size for s in seiten],
+                                [z for i, s in enumerate(seiten) for z in _lesen(s, i)])
     except Exception as exc:
         _FEHLER = f"{path.name}: {beenara._kurz(exc)}"
-        gelesen = ""
-    ergebnis = gelesen if len(gelesen.strip()) >= 3 else None
+        ergebnis = None
     if schluessel is not None:
-        with _SPERRE:
-            _TEXTE[schluessel] = ergebnis
-            while len(_TEXTE) > _TEXTE_MAX:
-                _TEXTE.popitem(last=False)
+        _merken(schluessel, ergebnis)
+        if ergebnis is not None:
+            _cache_schreiben(_cache_datei(path, schluessel), ergebnis)
     return ergebnis
+
+
+def text(path: Path, mime_type: str | None = None) -> str | None:
+    """Der per OCR gelesene Text der ersten :data:`MAX_SEITEN` Seiten — ``None``, wenn die OCR nicht
+    bereit ist, die Datei kein Bild/PDF ist oder nichts Lesbares darauf steht. Wirft nie."""
+    ergebnis = lesen(path, mime_type)
+    return ergebnis.text() if ergebnis is not None else None
 
 
 def seitenbild(path: Path, mime_type: str | None = None):
