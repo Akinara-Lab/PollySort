@@ -89,7 +89,7 @@ def stand() -> Stand:
 
 def laufzeit_fehlt() -> list[str]:
     """Welche Pakete fehlen oder sind zu alt? Leer = die OCR kann rechnen."""
-    return [m for m in _MODULE if importlib.util.find_spec(m) is None] + beenara.zu_alt(PAKETE)
+    return beenara.fehlende_module(_MODULE) + beenara.zu_alt(PAKETE)
 
 
 def warum_nicht(cfg=None) -> str | None:

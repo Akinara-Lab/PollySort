@@ -32,7 +32,8 @@ import shutil
 import subprocess
 import sys
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -144,6 +145,38 @@ def _herkunft_lesen(d: Path) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
+_MOMENT = threading.local()
+
+
+@contextmanager
+def momentaufnahme() -> Iterator[None]:
+    """Innerhalb des Blocks wird jeder Stand (:func:`stand_in`) und jede Paketprüfung (:func:`zu_alt`,
+    ``laufzeit_fehlt``) nur einmal ermittelt und dann weitergereicht.
+
+    Gemessen am 2026-12-09: Ein Blick in die Werkstatt las dieselben Modellordner sonst 32-mal (rund
+    1.300 ``stat``) und fragte 14-mal Paketversionen ab — 0,13–0,18 s bei jedem Öffnen. Gilt nur im
+    eigenen Faden und nur bis zum Ende des Blocks: Der nächste Blick (nach Laden, Entfernen,
+    Installieren oder einem Update) ist wieder frisch. Verschachtelt gilt der äußere Block."""
+    if getattr(_MOMENT, "werte", None) is not None:
+        yield
+        return
+    _MOMENT.werte = {}
+    try:
+        yield
+    finally:
+        _MOMENT.werte = None
+
+
+def gemerkt(schluessel: tuple, rechnen: Callable[[], object]):
+    """``rechnen()`` — in einer :func:`momentaufnahme` nur beim ersten Mal je ``schluessel``."""
+    werte = getattr(_MOMENT, "werte", None)
+    if werte is None:
+        return rechnen()
+    if schluessel not in werte:
+        werte[schluessel] = rechnen()
+    return werte[schluessel]
+
+
 def stand() -> Stand:
     """Liegt BeeNara vollständig da? Liest nur ``herkunft.json`` und die Dateigrößen —
     die Prüfsummen wurden beim Download geprüft, ein Neu-Hashen von 330 MB wäre hier zu teuer."""
@@ -151,11 +184,24 @@ def stand() -> Stand:
 
 
 def stand_in(d: Path, q: Quelle) -> Stand:
-    """Der Stand eines Download-Ordners für die Quelle ``q`` (siehe :func:`stand`)."""
-    try:
-        belegt = sum(f.stat().st_size for f in d.rglob("*") if f.is_file()) if d.is_dir() else 0
-    except OSError:
-        belegt = 0
+    """Der Stand eines Download-Ordners für die Quelle ``q`` (siehe :func:`stand`) — in einer
+    :func:`momentaufnahme` je Ordner und Quelle nur einmal gelesen."""
+    return gemerkt(("stand", str(d), q), lambda: _stand_lesen(d, q))
+
+
+def _belegt(d: Path) -> int:
+    """Bytes im Ordner, auch Halbfertiges — der teure Teil des Stands (ein ``stat`` je Datei). In einer
+    :func:`momentaufnahme` je Ordner einmal, auch wenn zwei Quellen ihn prüfen (Big bis v0.6)."""
+    def zaehlen() -> int:
+        try:
+            return sum(f.stat().st_size for f in d.rglob("*") if f.is_file()) if d.is_dir() else 0
+        except OSError:
+            return 0
+    return gemerkt(("belegt", str(d)), zaehlen)
+
+
+def _stand_lesen(d: Path, q: Quelle) -> Stand:
+    belegt = _belegt(d)
     man = _herkunft_lesen(d) or {}
     dateien = man.get("dateien") or {}
     try:
@@ -196,6 +242,10 @@ def zu_alt(pakete: tuple[str, ...]) -> list[str]:
     Fehlt ein Paket ganz, meldet das :func:`laufzeit_fehlt` über den Import-Namen. Am 2026-10-08
     gefunden: ``markitdown`` zog unter Windows magika 0.6.3 und damit ``onnxruntime<=1.20.1`` —
     BeeNara v0.3 (8-Bit) lässt sich damit nicht öffnen, galt aber als „bereit“."""
+    return list(gemerkt(("zu_alt", pakete), lambda: _zu_alt(pakete)))
+
+
+def _zu_alt(pakete: tuple[str, ...]) -> list[str]:
     alt = []
     for spez in pakete:
         name, _, mindest = spez.partition(">=")
@@ -212,7 +262,13 @@ def zu_alt(pakete: tuple[str, ...]) -> list[str]:
 
 def laufzeit_fehlt() -> list[str]:
     """Welche Laufzeit-Pakete fehlen oder sind zu alt? Leer = BeeNara kann rechnen."""
-    return [m for m in _MODULE if importlib.util.find_spec(m) is None] + zu_alt(PAKETE)
+    return fehlende_module(_MODULE) + zu_alt(PAKETE)
+
+
+def fehlende_module(module: tuple[str, ...]) -> list[str]:
+    """Welche der Module sich nicht importieren ließen (ohne sie zu importieren)."""
+    return list(gemerkt(("module", module),
+                        lambda: [m for m in module if importlib.util.find_spec(m) is None]))
 
 
 def warum_nicht(cfg) -> str | None:

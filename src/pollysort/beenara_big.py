@@ -199,6 +199,29 @@ def gpus() -> tuple[dict, ...]:
     return tuple(out)
 
 
+def gpus_bekannt() -> bool:
+    """Hat ``nvidia-smi`` schon geantwortet? Dann kostet :func:`gpus` nichts mehr. (Ersetzt ein Test
+    :func:`gpus`, gilt die Antwort als bekannt.)"""
+    info = getattr(gpus, "cache_info", None)
+    return info is None or info().currsize > 0
+
+
+_GPU_FADEN: threading.Thread | None = None
+_GPU_SPERRE = threading.Lock()
+
+
+def gpus_vorab() -> None:
+    """``nvidia-smi`` in einem eigenen Faden fragen: Es braucht 0,9–1,5 s (gemessen 2026-12-09, Grenze
+    20 s), und kein Blick der Oberfläche soll darauf warten. Ist die Antwort schon da oder läuft die
+    Frage gerade, passiert nichts."""
+    global _GPU_FADEN
+    with _GPU_SPERRE:
+        if gpus_bekannt() or (_GPU_FADEN is not None and _GPU_FADEN.is_alive()):
+            return
+        _GPU_FADEN = threading.Thread(target=gpus, name="gpu-pruefen", daemon=True)
+        _GPU_FADEN.start()
+
+
 def gpu_grund() -> str | None:
     """Warum diese Maschine Big nicht tragen kann — ``None`` heißt: passt.
     ``keine`` (keine NVIDIA-GPU) · ``klein`` (weniger als :data:`MIN_VRAM_MB`)."""
@@ -265,7 +288,7 @@ def auf_gpu() -> bool:
 def laufzeit_fehlt() -> list[str]:
     """Welche Laufzeit-Pakete fehlen oder sind zu alt? Leer = Big kann rechnen. ``torch (CUDA)``:
     torch ist da, aber ohne CUDA, obwohl die Grafikkarte reicht."""
-    fehlt = [m for m in _MODULE if importlib.util.find_spec(m) is None] + beenara.zu_alt(PAKETE)
+    fehlt = beenara.fehlende_module(_MODULE) + beenara.zu_alt(PAKETE)
     if "torch" not in fehlt and torch_ohne_cuda():
         fehlt.append("torch (CUDA)")
     return fehlt
