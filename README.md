@@ -727,6 +727,7 @@ open (Apache-2.0) on Hugging Face:
     ├── taxonomie.toml     · learned categories + responsibilities
     ├── korrekturen.jsonl  · feedback from your assignments
     ├── wachstafel.md      · learned, human-readable project rules
+    ├── ocr/               · what text recognition read from scans and photos (local cache)
     ├── papierkorb/        · quarantine (never auto-emptied)
     ├── journal.md         · what happened when
     └── log.jsonl          · structured log (metadata only, never contents)

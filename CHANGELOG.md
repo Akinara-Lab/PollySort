@@ -9,6 +9,22 @@ sichtbar ist der Produktname PollySort.
 
 ## [Unveröffentlicht]
 
+### Texterkennung: mehr als nur Text
+- **Was die OCR liest, bleibt erhalten.** `ocr.lesen()` liefert jetzt ein Ergebnis mit jeder gefundenen
+  Zeile: ihre Lage auf der Seite (als Anteil an Breite und Höhe), ihre Schrifthöhe und wie sicher
+  RapidOCR sie gelesen hat — dazu die **Lesegüte** des ganzen Dokuments (mittlere Zuversicht je
+  Zeichen). `ocr.text()` gibt denselben Text wie bisher, Zeichen für Zeichen (geprüft auf allen Scans
+  und Fotos der Testprojekte und auf echten Dokumenten).
+- **Jede Datei wird nur einmal gelesen — auch über einen Neustart.** Das Ergebnis liegt im Projekt unter
+  `.honig/ocr/<SHA-256>.json`, neben den anderen Speichern; nur lokal, nie hochgeladen. Vorschau,
+  Anwenden, BeeNara und Nacherfassung lesen danach aus dem Cache. Dateien außerhalb eines Projekts
+  bleiben wie bisher nur im Speicher.
+- **Gemessen und bewusst nicht eingebaut:** eine strengere Grenze für unsichere Zeilen und eine
+  Rückfrage bei schlechter Lesegüte. Auf 140 verschlechterten Fotos (unscharf, klein, dunkel, stark
+  komprimiert) hat weder BeeNara Big v0.6.1 noch klein v0.4 ein einziges Dokument falsch einsortiert —
+  bei schlecht gelesenem Text werden beide von selbst unsicher. Die Rückfrage-Regel hätte keinen Fehler
+  verhindert, nur 5 (Big) bzw. 8 (klein) richtige Einsortierungen zu Rückfragen gemacht.
+
 ## [0.5.0b1] — 2026-12-04 — Postfach & Discord, Texterkennung, BeeNara v0.6
 
 ### Sammelordner und BeeNara v0.6
