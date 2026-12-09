@@ -37,7 +37,7 @@ from ..journal import Journal
 from ..llm import build_client
 from ..lock import QueenLock, QueenLockError
 from ..models import Status
-from ..pipeline import Context, run_cycle
+from ..pipeline import Context, beenara_vorstarten, run_cycle
 from ..scout import walk
 from .konsole import Ereignisbus, WebKonsole
 
@@ -1467,6 +1467,24 @@ class Dienst:
                     time.sleep(30)
 
         faden = threading.Thread(target=lauf, name="modelle-aktualisieren", daemon=True)
+        faden.start()
+        return faden
+
+    def beenara_vorstarten(self) -> threading.Thread | None:
+        """Beim Start der App: das kleine BeeNara schon in seinem eigenen Prozess laden lassen, wenn
+        das Projekt es nähme (Modus, Ordnerzahl, Modell bereit) — dann wartet der erste Sortierlauf
+        nicht. Das Flugbrett hält dabei nicht an: Der Diener hat seinen eigenen GIL
+        (:mod:`pollysort.beenara_dienst`). Ein Fehler hier darf den Start nie stören."""
+        if self.hive is None or not config.is_setup(self.hive):
+            return None
+
+        def lauf() -> None:
+            try:
+                beenara_vorstarten(self._ctx())
+            except Exception:
+                pass
+
+        faden = threading.Thread(target=lauf, name="beenara-vorstarten", daemon=True)
         faden.start()
         return faden
 

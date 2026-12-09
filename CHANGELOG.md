@@ -9,6 +9,17 @@ sichtbar ist der Produktname PollySort.
 
 ## [Unveröffentlicht]
 
+### Schneller und flüssiger
+- **BeeNara lädt in einem eigenen Prozess.** Beim ersten Sortierlauf nach dem Start hielt das Öffnen
+  des Modells (Tokenizer und ONNX Runtime) PollySort 3–4 s lang fest — so lange antwortete das
+  Flugbrett nicht, ein Klick in die Werkstatt dauerte 3 s statt 0,16 s. Jetzt lädt ein zweiter
+  Prozess das Modell und entscheidet dort; die längste Antwort des Flugbretts beim Laden sank von
+  1,4 s auf 0,03 s, die Entscheidungen sind bitgleich, eine Entscheidung kostet wenige Millisekunden
+  mehr. Die App startet das Laden gleich nach dem Öffnen, wenn das Projekt BeeNara nimmt; der erste
+  Sortierlauf wartet dann nicht. Stürzt der Prozess ab, macht der Lauf ohne BeeNara weiter und der
+  nächste startet ihn neu. `POLLYSORT_BEENARA_PROZESS=aus` lädt wie bisher im selben Prozess.
+  BeeNara Big und die Texterkennung laden weiter im selben Prozess.
+
 ### Texterkennung: mehr als nur Text
 - **Was die OCR liest, bleibt erhalten.** `ocr.lesen()` liefert jetzt ein Ergebnis mit jeder gefundenen
   Zeile: ihre Lage auf der Seite (als Anteil an Breite und Höhe), ihre Schrifthöhe und wie sicher

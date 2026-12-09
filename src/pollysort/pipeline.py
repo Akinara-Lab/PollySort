@@ -527,6 +527,27 @@ class _Behutsam:
             return None
 
 
+def _beenara_wahl(ctx: Context) -> str | None:
+    """``klein``, ``big`` oder ``None`` — welches Modell dieser Kontext nähme, ohne es zu öffnen."""
+    if entscheidung.beenara_weg(ctx.client) is None:
+        return None
+    from . import beenara, beenara_big
+    return entscheidung.beenara_modell_fuer(
+        getattr(ctx.cfg, "beenara_modell", "auto"),
+        len(entscheidung.ordner_namen(ctx.taxonomy.categories)),
+        klein_bereit=beenara.warum_nicht(ctx.cfg) is None,
+        big_bereit=beenara_big.warum_nicht(ctx.cfg) is None)
+
+
+def beenara_vorstarten(ctx: Context) -> bool:
+    """Das kleine BeeNara schon laden lassen (eigener Prozess), wenn dieser Kontext es nähme — beim
+    Start der App, damit der erste Sortierlauf nicht wartet. Big lädt weiter erst im Lauf."""
+    if _beenara_wahl(ctx) != "klein":
+        return False
+    from . import beenara
+    return beenara.vorstarten()
+
+
 def _beenara(ctx: Context):
     """BeeNara oder BeeNara Big für diesen Kontext (:func:`entscheidung.beenara_modell_fuer`),
     oder ``None``: Modus Cloud, abgeschaltet, nicht geladen, Laufzeit fehlt, Ordnerzahl außerhalb
@@ -535,16 +556,10 @@ def _beenara(ctx: Context):
         return ctx.beenara
     ctx.beenara_geprueft = True
     ctx.beenara = None
-    if entscheidung.beenara_weg(ctx.client) is None:
-        return None
-    from . import beenara, beenara_big
-    modell = entscheidung.beenara_modell_fuer(
-        getattr(ctx.cfg, "beenara_modell", "auto"),
-        len(entscheidung.ordner_namen(ctx.taxonomy.categories)),
-        klein_bereit=beenara.warum_nicht(ctx.cfg) is None,
-        big_bereit=beenara_big.warum_nicht(ctx.cfg) is None)
+    modell = _beenara_wahl(ctx)
     if modell is None:
         return None
+    from . import beenara, beenara_big
     mod, texte = (beenara, "bn") if modell == "klein" else (beenara_big, "bb")
     frisch = not mod.ist_offen()
     if frisch:
