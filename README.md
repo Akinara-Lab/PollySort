@@ -658,6 +658,10 @@ open (Apache-2.0) on Hugging Face:
   verifies every file and installs the runtime (`onnxruntime`, `tokenizers`, `numpy`) into the
   environment PollySort runs in. `beenara off` switches it off without deleting it. It uses up
   to 6 CPU threads; `POLLYSORT_BEENARA_THREADS` overrides that.
+- **Loads in its own process**, so the app never freezes while the model opens (that took 3–4 s in
+  which the Flugbrett did not respond). The app starts loading it right after launch when the
+  project will use it, so the first sort run does not wait. `POLLYSORT_BEENARA_PROZESS=aus` loads it
+  inside the PollySort process as before.
 - **Stays up to date by itself.** Every PollySort version uses exactly one tested model version.
   When a PollySort update needs a newer one, the app downloads it in the background at start —
   only models you already have, from a fixed commit, with checksums. Once a day it asks Hugging

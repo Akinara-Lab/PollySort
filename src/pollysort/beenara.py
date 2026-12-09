@@ -308,31 +308,88 @@ def threads() -> int:
     return max(1, min(6, os.cpu_count() or 1))
 
 
+#: ``aus`` lädt BeeNara wieder im selben Prozess wie früher (zum Vergleichen und zur Fehlersuche).
+EIGENER_PROZESS = "POLLYSORT_BEENARA_PROZESS"
+
+
+def _eigener_prozess() -> bool:
+    return os.environ.get(EIGENER_PROZESS, "").strip().lower() not in ("aus", "off", "0", "nein", "no")
+
+
+def _starten():
+    """Die Sitzung für :data:`_SITZUNGEN`: ein Diener-Prozess (:mod:`pollysort.beenara_dienst`), der
+    sofort zurückkehrt — oder, wenn das nicht geht oder abgeschaltet ist, BeeNara hier im Prozess."""
+    if _eigener_prozess():
+        from .beenara_dienst import FernesBeeNara
+        try:
+            return FernesBeeNara(ordner(), threads=threads())
+        except OSError:
+            pass                        # kein startbarer Interpreter: wie früher im selben Prozess
+    from .beenara_laufzeit import BeeNara
+    return BeeNara(ordner(), threads=threads())
+
+
+def vorstarten() -> bool:
+    """Das Modell schon laden lassen, ohne darauf zu warten — beim Start der App, damit der erste
+    Sortierlauf nicht wartet. Nur im eigenen Prozess; im selben Prozess hielte es alles an."""
+    if not _eigener_prozess():
+        return False
+    from .beenara_dienst import FernesBeeNara
+    with _SPERRE:
+        schluessel = str(ordner())
+        alt = _SITZUNGEN.get(schluessel)
+        if alt is not None and getattr(alt, "lebt", True):
+            return True
+        try:
+            _SITZUNGEN[schluessel] = FernesBeeNara(ordner(), threads=threads())
+        except OSError:
+            return False
+    return True
+
+
 def oeffnen():
-    """Das Modell zum Rechnen öffnen — einmal je Prozess, denn Laden dauert ~3 s.
+    """Das Modell zum Rechnen öffnen — einmal je Prozess, denn Laden dauert ~3–5 s.
+
+    Geladen wird in einem eigenen Prozess (:mod:`pollysort.beenara_dienst`): Im selben Prozess
+    hielten Tokenizer und ONNX Runtime den GIL 3–4 s fest, und so lange stand auch das Flugbrett.
+    Hier wartet nur der Aufrufer. Ist der Diener seit dem letzten Lauf abgestürzt, startet ein neuer.
 
     Wirft, wenn Laufzeit oder Modell kaputt sind; der Sortierlauf meldet das und macht ohne
-    BeeNara weiter. Thread-sicher: der Ultra Swarm ruft ``decide`` parallel auf, und ONNX
-    Runtime erlaubt das auf einer Sitzung.
+    BeeNara weiter. Thread-sicher: der Ultra Swarm ruft ``decide`` parallel auf.
     """
     with _SPERRE:
         schluessel = str(ordner())
-        if schluessel not in _SITZUNGEN:
-            from .beenara_laufzeit import BeeNara
-            _SITZUNGEN[schluessel] = BeeNara(ordner(), threads=threads())
-        return _SITZUNGEN[schluessel]
+        bee = _SITZUNGEN.get(schluessel)
+        if bee is None or not getattr(bee, "lebt", True):
+            bee = _SITZUNGEN[schluessel] = _starten()
+    if hasattr(bee, "warten"):          # außerhalb der Sperre: Warten hält niemanden sonst auf
+        try:
+            bee.warten()
+        except Exception:
+            with _SPERRE:
+                if _SITZUNGEN.get(schluessel) is bee:
+                    del _SITZUNGEN[schluessel]
+            bee.beenden()
+            raise
+    return bee
 
 
 def schliessen() -> None:
-    """Offene Sitzungen verwerfen (vor dem Entfernen oder nach einem Update)."""
+    """Offene Sitzungen verwerfen (vor dem Entfernen oder nach einem Update). Ein Diener-Prozess
+    wird beendet und abgewartet — unter Windows hielte er sonst die Modelldateien fest."""
     with _SPERRE:
+        offen = list(_SITZUNGEN.values())
         _SITZUNGEN.clear()
+    for bee in offen:
+        if hasattr(bee, "beenden"):
+            bee.beenden()
 
 
 def ist_offen() -> bool:
     """Ist das Modell in diesem Prozess schon geladen? (Dann kostet der nächste Lauf nichts.)"""
     with _SPERRE:
-        return str(ordner()) in _SITZUNGEN
+        bee = _SITZUNGEN.get(str(ordner()))
+    return bee is not None and getattr(bee, "bereit", True)
 
 
 def bericht(cfg, hive: Path | None = None) -> list[tuple[str, str, str]]:

@@ -208,6 +208,7 @@ def oeffnen(hive: Path | None, *, fenster: str = "auto", port: int | None = 0) -
     faden = threading.Thread(target=httpd.serve_forever, name="flugbrett", daemon=True)
     faden.start()
     dienst.hintergrund_aktualisieren()      # passt ein Modell nicht mehr: im Hintergrund nachladen
+    dienst.beenara_vorstarten()             # BeeNara schon laden (eigener Prozess, hält nichts an)
     bus = dienst.bus
     try:
         wege = {"nativ": [("nativ", lambda: fenster_nativ(url))],
