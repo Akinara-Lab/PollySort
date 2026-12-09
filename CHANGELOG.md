@@ -9,6 +9,21 @@ sichtbar ist der Produktname PollySort.
 
 ## [Unveröffentlicht]
 
+### Werkstatt öffnet sofort
+- **Die Werkstatt steht sofort nach dem Klick**, auch beim ersten Öffnen: Sie zeichnet mit dem, was
+  die Seite schon weiß, und die Karten BeeNara, BeeNara Big, Texterkennung und Zugänge laden ihren
+  Stand danach selbst nach (wie schon die Ollama-Karte). Bis dahin zeigen sie „wird geprüft“ oder den
+  zuletzt bekannten Stand. Gemessen im Test-Flugbrett: Das erste Öffnen dauerte 1,7–1,9 s, jedes
+  weitere 0,13–0,18 s. Jetzt steht die Seite nach 11–14 ms, und die Karten sind nach ~0,12 s gefüllt.
+- **Kein Blick wartet mehr auf `nvidia-smi`** (0,9–1,5 s): Die App fragt die Grafikkarte beim Start
+  im Hintergrund. Ist die Antwort noch nicht da, zeigt die Big-Karte „Grafikkarte wird geprüft …“ und
+  zeichnet sich neu, sobald sie da ist.
+- **Jeder Modellstand wird je Anfrage nur einmal gelesen.** Vorher las ein Öffnen dieselben
+  Modellordner 32-mal (rund 1.300 Dateizugriffe) und fragte 14-mal Paketversionen ab. Nach Laden,
+  Entfernen, Installieren und Update ist der nächste Blick frisch. Die Ansicht `werkstatt` ist durch
+  `werkstatt_beenara`, `werkstatt_big`, `werkstatt_ocr` und `werkstatt_zugaenge` ersetzt. Das
+  Cloud-Sprachmodell und seine Auswahl kommen mit `zustand`.
+
 ## [0.5.0b1] — 2026-12-04 — Postfach & Discord, Texterkennung, BeeNara v0.6
 
 ### Sammelordner und BeeNara v0.6

@@ -428,7 +428,7 @@ def test_formular_speichern_zeigt_geheimnisse_nur_maskiert(tresor_im_speicher):
                                 "token": "", "webhook": "****abcd"}
     assert stand["email"]["host"] == "mail.gmx.net" and stand["email"]["passwort"] == "****4321"
     assert stand["hinweis"] == "" and stand["tresor"]["aktiv"] is True
-    alles = json.dumps([antwort, d.flugrouten_stand(), d.werkstatt()], ensure_ascii=False)
+    alles = json.dumps([antwort, d.flugrouten_stand(), d.werkstatt_zugaenge()], ensure_ascii=False)
     for geheim in (WEBHOOK, "GEHEIMES", PASSWORT):
         assert geheim not in alles
     assert {a["id"] for a in stand["anbieter"]} >= {"gmail", "gmx", "webde", "t-online", "microsoft365"}

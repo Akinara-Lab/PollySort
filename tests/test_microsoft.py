@@ -432,7 +432,7 @@ def test_dienst_anmeldung_in_zwei_schritten(ms, tresor_im_speicher):
     assert email["adresse"] == ADRESSE and email["passwort"] == ""
     assert load_flugrouten().email.oauth_client_id == KENNUNG
 
-    alles = json.dumps([start, fertig, d.flugrouten_stand(), d.werkstatt()], ensure_ascii=False)
+    alles = json.dumps([start, fertig, d.flugrouten_stand(), d.werkstatt_zugaenge()], ensure_ascii=False)
     for geheim in (GERAET, ZUGRIFF, "ERNEUERUNG"):
         assert geheim not in alles
     anbieter = {a["id"]: a["microsoft"] for a in fertig["stand"]["anbieter"]}

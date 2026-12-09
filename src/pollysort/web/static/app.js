@@ -152,6 +152,7 @@
     check: null,
     modi: null,
     ollama: null,
+    ws: {},                                     // Werkstatt: zuletzt bekannter Stand je Karte
     e: null,
   };
 
@@ -1019,63 +1020,142 @@
     }).catch(() => {}).finally(() => { ollamaFrage = null; });
   }
 
+  // Die Werkstatt steht sofort mit dem, was S.z schon weiß. BeeNara, Big, Texterkennung und Zugänge
+  // holen ihren Stand danach selbst (wie Ollama) und zeichnen sich neu, sobald er da ist — bis dahin
+  // mit dem zuletzt bekannten Stand (S.ws) oder „wird geprüft". Gemessen am 2026-12-09: Auf eine
+  // gemeinsame Ansicht wartete das erste Öffnen 1,7–1,9 s (nvidia-smi, Tresor), jedes weitere 0,15 s.
+  const WS_LESEN = {
+    bn: () => lesen('werkstatt_beenara'), bb: () => lesen('werkstatt_big'),
+    ocr: () => lesen('werkstatt_ocr'), zg: () => lesen('werkstatt_zugaenge'),
+  };
+  // Welche Teile der Seite eine Antwort neu zeichnet (die Auto-Update-Wahl im BeeNara-Teil hängt auch an Big).
+  const WS_TEILE = { bn: ['bn-teil', 'bb-teil'], bb: ['bn-teil', 'bb-teil'], ocr: ['ocr-karte'], zg: ['zg-karte'] };
+  const wsFrage = {};                           // je Karte die Nummer der jüngsten Frage
+  let wsGpuRunden = 0;
+
+  function werkstattNachladen(nur) {
+    if (!nur) wsGpuRunden = 0;
+    for (const k of nur ? [nur] : Object.keys(WS_LESEN)) {
+      const nr = wsFrage[k] = (wsFrage[k] || 0) + 1;
+      WS_LESEN[k]().then((d) => {
+        if (nr !== wsFrage[k]) return;          // eine jüngere Frage ist unterwegs
+        S.ws[k] = d;
+        if (S.route[0] !== 'werkstatt') return;
+        // nvidia-smi läuft noch (im Hintergrund, bis zu 1,5 s): gleich noch einmal fragen.
+        if (k === 'bb' && !d.gpu_geprueft && wsGpuRunden++ < 80) {
+          setTimeout(() => { if (S.route[0] === 'werkstatt') werkstattNachladen('bb'); }, 500);
+        }
+        wsSetzen(k);
+      }).catch(() => {});
+    }
+  }
+
+  function wsSetzen(k) {
+    for (const id of WS_TEILE[k]) {
+      const alt = $('#' + id);
+      // Eine lange Aktion sperrt ihre Karte und zeigt darin den Fortschritt (#lauf): Die bleibt, wie sie
+      // ist — nach der Aktion zeichnet die Seite ohnehin neu. Ein Sortierlauf sperrt hier nichts.
+      if (!alt || alt.querySelector('#lauf') || alt.closest('[aria-busy="true"]')) continue;
+      alt.outerHTML = id === 'bn-teil' ? bnTeil(S.ws.bn, S.ws.bb) : id === 'bb-teil' ? bbTeil(S.ws.bb)
+        : id === 'ocr-karte' ? ocrKarte(S.ws.ocr) : zugaengeKarte(S.ws.zg);
+      P.schrift($('#' + id));
+      stileAnwenden($('#' + id));
+    }
+  }
+
+  const chipHtml = ([art, key]) => `<span class="chip ${art}">${esc(t(key))}</span>`;
+  const PRUEFT = ['frage', 'web.om.chip.checking'];
+
+  function bnTeil(bn, bb) {
+    const kopf = (chip) => `<div class="zeile weit"><h2 id="bn-titel">${esc(t('fr.bn.title'))}</h2>${chipHtml(chip)}</div>`;
+    if (!bn) return `<div id="bn-teil">${kopf(PRUEFT)}<p class="hinweis">${esc(t('bn.what'))}</p></div>`;
+    const chip = bn.bereit ? ['wache', 'web.bn.chip.on'] : bn.grund === 'aus' ? ['aus', 'web.bn.chip.off']
+      : bn.vorhanden || bn.angefangen ? ['frage', 'web.bn.chip.incomplete'] : ['aus', 'web.bn.chip.missing'];
+    const unfertig = !bn.vorhanden || bn.angefangen || bn.grund === 'version' || bn.grund === 'laufzeit';
+    return `<div id="bn-teil">${kopf(chip)}
+      <p class="hinweis">${esc(t('bn.what'))} ${esc(t('fr.bn.size', { repo: bn.repo, mb: bn.ungefaehr_mb }))}</p>
+      ${bn.zeilen.map(statusZeile).join('')}
+      <div class="zeile abstand">
+        ${unfertig ? `<button class="knopf" type="button" data-tun="bn-laden">${esc(t(bn.vorhanden || bn.angefangen ? 'web.btn.bn_finish' : 'web.btn.bn_pull'))}</button>` : ''}
+        ${bn.vorhanden || bn.angefangen ? `<button class="knopf zweit klein-knopf" type="button" data-tun="bn-entfernen" data-mb="${esc(bn.mb)}">${esc(t('web.btn.bn_remove'))}</button>` : ''}
+      </div>
+      ${bn.vorhanden ? `<div class="feld abstand"><span>${esc(t('web.bn.use'))}</span>${schalter('bn-schalten', [[true, 'nx.on'], [false, 'nx.off']], bn.an)}</div>` : ''}
+      ${bn.vorhanden || (bb && bb.vorhanden) ? `<div class="feld abstand"><span>${esc(t('web.bn.auto'))}</span>${schalter('bn-auto', [[true, 'nx.on'], [false, 'nx.off']], bn.auto_update)}
+        <small class="leise">${esc(t('web.bn.auto.text'))}</small></div>` : ''}</div>`;
+  }
+
+  // BeeNara Big: derselbe Platz, für große Ordnerbäume — nur mit NVIDIA-GPU ab 8 GB.
+  function bbTeil(bb) {
+    const kopf = (chip) => `<div class="zeile weit"><h3 class="mit-symbol">${P.sprite('biene', 'symbol')}<span>${esc(t('bb.title'))}</span></h3>${chipHtml(chip)}</div>
+      <p class="hinweis">${esc(t('bb.what'))}</p>`;
+    if (!bb) return `<div class="abstand" id="bb-teil">${kopf(PRUEFT)}</div>`;
+    const entfernen = bb.vorhanden || bb.angefangen ? `<button class="knopf zweit klein-knopf" type="button" data-tun="bb-entfernen" data-mb="${esc(bb.mb)}">${esc(t('web.btn.bn_remove'))}</button>` : '';
+    const wahl = `<div class="feld abstand"><span>${esc(t('web.bb.modell'))}</span>${schalter('bb-modell', [['auto', 'web.bb.auto'], ['klein', 'web.bb.klein'], ['big', 'web.bb.big']], bb.modus)}
+        <small class="leise">${esc(t('web.bb.modell.text'))}</small></div>`;
+    if (!bb.gpu_geprueft) {
+      return `<div class="abstand" id="bb-teil">${kopf(PRUEFT)}
+        <p class="mit-symbol leise">${P.sprite('chip', 'symbol')}<span>${esc(t('web.bb.gpu.checking'))}</span></p>
+        ${entfernen ? `<div class="zeile abstand">${entfernen}</div>` : ''}${wahl}</div>`;
+    }
+    const chip = bb.bereit ? ['wache', 'web.bn.chip.on'] : bb.vorhanden || bb.angefangen ? ['frage', 'web.bn.chip.incomplete']
+      : bb.gpu_grund ? ['aus', 'web.bb.chip.gpu'] : ['aus', 'web.bn.chip.missing'];
+    const unfertig = !bb.vorhanden || bb.angefangen || bb.grund === 'version' || bb.grund === 'laufzeit';
+    return `<div class="abstand" id="bb-teil">${kopf(chip)}
+      ${bb.zeilen.map(statusZeile).join('')}
+      <div class="zeile abstand">
+        ${unfertig ? `<button class="knopf ${bb.gpu_grund ? 'zweit' : ''}" type="button" data-tun="bb-laden">${esc(t(bb.vorhanden || bb.angefangen ? 'web.btn.bn_finish' : 'web.btn.bb_pull'))}</button>` : ''}
+        ${entfernen}
+      </div>${wahl}</div>`;
+  }
+
+  // Texterkennung (OCR): liest Scans und Fotos, damit Gedächtnis und BeeNara auch sie einsortieren.
+  function ocrKarte(oc) {
+    const kopf = (chip) => `<div class="zeile weit"><h2 id="ocr-titel" class="mit-symbol">${P.sprite('lupe', 'symbol')}<span>${esc(ohneEmoji(t('ocr.title')))}</span></h2>${chipHtml(chip)}</div>
+      <p class="hinweis">${esc(t('ocr.what'))}</p>`;
+    if (!oc) return `<section class="karte" id="ocr-karte" aria-labelledby="ocr-titel">${kopf(PRUEFT)}</section>`;
+    const chip = oc.bereit ? ['wache', 'web.ocr.chip.on'] : oc.grund === 'aus' ? ['aus', 'web.bn.chip.off']
+      : oc.vorhanden || oc.angefangen ? ['frage', 'web.bn.chip.incomplete'] : ['aus', 'web.bn.chip.missing'];
+    const unfertig = !oc.vorhanden || oc.angefangen || oc.grund === 'version' || oc.grund === 'laufzeit';
+    return `<section class="karte" id="ocr-karte" aria-labelledby="ocr-titel">${kopf(chip)}
+      ${oc.zeilen.map(statusZeile).join('')}
+      <div class="zeile abstand">
+        ${unfertig ? `<button class="knopf" type="button" data-tun="ocr-laden">${esc(t(oc.vorhanden || oc.angefangen ? 'web.btn.bn_finish' : 'web.btn.ocr_pull'))}</button>` : ''}
+        ${oc.vorhanden || oc.angefangen ? `<button class="knopf zweit klein-knopf" type="button" data-tun="ocr-entfernen" data-mb="${esc(oc.mb)}">${esc(t('web.btn.bn_remove'))}</button>` : ''}
+      </div>
+      ${oc.vorhanden ? `<div class="feld abstand"><span>${esc(t('web.ocr.use'))}</span>${schalter('ocr-schalten', [[true, 'nx.on'], [false, 'nx.off']], oc.an)}</div>` : ''}</section>`;
+  }
+
+  // Zugänge: Schlüssel und Flugrouten, nur maskiert. Der erste Blick in den Tresor kostet ~0,3 s.
+  function zugaengeKarte(zg) {
+    const pruefen = `<span class="leise">${esc(t('web.om.chip.checking'))}</span>`;
+    const schluessel = !zg ? pruefen : zg.schluessel.quelle
+      ? `<span class="mono">${esc(zg.schluessel.maskiert)}</span> <span class="leise klein">(${esc(t('web.key.' + zg.schluessel.quelle))})</span>`
+      : `<span class="leise">${esc(t('r.key.none'))}</span>`;
+    const routen = !zg ? pruefen : `${['discord', 'email'].map((k) => `<span class="chip ${zg.flugrouten[k] ? 'wache' : 'aus'}">${esc(t('web.routes.' + k))}</span>`).join(' ')}${zg.flugrouten_hinweis ? `<div class="leise klein">${esc(zg.flugrouten_hinweis)}</div>` : ''}`;
+    return `<section class="karte" id="zg-karte"><h2>${esc(t('web.ws.access'))}</h2>
+      <table class="liste"><tbody>
+        <tr><td class="mit-symbol">${P.sprite('schluessel', 'symbol')}<b>${esc(t('r.key.title'))}</b></td><td>${schluessel}</td><td><code>schluessel setzen</code></td></tr>
+        <tr><td class="mit-symbol">${P.sprite('route', 'symbol')}<b>${esc(t('r.routes.title'))}</b></td><td>${routen}</td><td><code>flugrouten setup</code></td></tr>
+      </tbody></table>
+      <p class="hinweis">${esc(t('web.ws.access.text'))}</p></section>`;
+  }
+
   async function seiteWerkstatt() {
     setTimeout(ollamaNachladen);                // erst wenn die Seite steht
-    const w = await lesen('werkstatt');
-    const e = w.einstellungen;
-    const p = w.projekt;
+    setTimeout(() => werkstattNachladen());
+    const e = einst();
+    const p = projekt();
     const modi = S.modi;
+    const sorten = S.z.sorten || [];
     const modusWahl = p ? [['offline', 'fr.ai.offline'], ['ollama', 'fr.ai.ollama'], ['openrouter', 'fr.ai.openrouter']].map(([wert, key]) => {
       const gesperrt = modi && !modi[wert];
       return `<label class="wahl ${gesperrt ? 'gesperrt' : ''}"><input type="radio" name="modus" value="${wert}" data-modus ${p.modus === wert ? 'checked' : ''} ${gesperrt ? 'disabled' : ''}>
         <span>${esc(t(key))}${gesperrt ? `<small>${esc(t(wert === 'ollama' ? 'web.su.ollama_hint' : 'web.key.console'))}</small>` : bnHinweis(wert)}</span></label>`;
     }).join('') : '';
-    const bn = w.beenara;
-    const bnChip = bn.bereit ? ['wache', 'web.bn.chip.on'] : bn.grund === 'aus' ? ['aus', 'web.bn.chip.off']
-      : bn.vorhanden || bn.angefangen ? ['frage', 'web.bn.chip.incomplete'] : ['aus', 'web.bn.chip.missing'];
-    const bnUnfertig = !bn.vorhanden || bn.angefangen || bn.grund === 'version' || bn.grund === 'laufzeit';
-    // BeeNara Big: derselbe Platz, für große Ordnerbäume — nur mit NVIDIA-GPU ab 8 GB.
-    const bb = w.beenara_big;
-    const bbChip = bb.bereit ? ['wache', 'web.bn.chip.on'] : bb.vorhanden || bb.angefangen ? ['frage', 'web.bn.chip.incomplete']
-      : bb.gpu_grund ? ['aus', 'web.bb.chip.gpu'] : ['aus', 'web.bn.chip.missing'];
-    const bbUnfertig = !bb.vorhanden || bb.angefangen || bb.grund === 'version' || bb.grund === 'laufzeit';
-    const bigTeil = `<div class="abstand"><div class="zeile weit"><h3 class="mit-symbol">${P.sprite('biene', 'symbol')}<span>${esc(t('bb.title'))}</span></h3>
-        <span class="chip ${bbChip[0]}">${esc(t(bbChip[1]))}</span></div>
-      <p class="hinweis">${esc(t('bb.what'))}</p>
-      ${bb.zeilen.map((z) => `<p class="mit-symbol ${z.art === 'ask' ? '' : 'leise'}">${symbol(z.emoji, z.art)}<span>${esc(ohneEmoji(z.text))}</span></p>`).join('')}
-      <div class="zeile abstand">
-        ${bbUnfertig ? `<button class="knopf ${bb.gpu_grund ? 'zweit' : ''}" type="button" data-tun="bb-laden">${esc(t(bb.vorhanden || bb.angefangen ? 'web.btn.bn_finish' : 'web.btn.bb_pull'))}</button>` : ''}
-        ${bb.vorhanden || bb.angefangen ? `<button class="knopf zweit klein-knopf" type="button" data-tun="bb-entfernen" data-mb="${esc(bb.mb)}">${esc(t('web.btn.bn_remove'))}</button>` : ''}
-      </div>
-      <div class="feld abstand"><span>${esc(t('web.bb.modell'))}</span>${schalter('bb-modell', [['auto', 'web.bb.auto'], ['klein', 'web.bb.klein'], ['big', 'web.bb.big']], bb.modus)}
-        <small class="leise">${esc(t('web.bb.modell.text'))}</small></div></div>`;
-    const beenaraKarte = `<section class="karte" aria-labelledby="bn-titel"><div class="zeile weit"><h2 id="bn-titel">${esc(t('fr.bn.title'))}</h2>
-        <span class="chip ${bnChip[0]}">${esc(t(bnChip[1]))}</span></div>
-      <p class="hinweis">${esc(t('bn.what'))} ${esc(t('fr.bn.size', { repo: bn.repo, mb: bn.ungefaehr_mb }))}</p>
-      ${bn.zeilen.map((z) => `<p class="mit-symbol ${z.art === 'ask' ? '' : 'leise'}">${symbol(z.emoji, z.art)}<span>${esc(ohneEmoji(z.text))}</span></p>`).join('')}
-      <div class="zeile abstand">
-        ${bnUnfertig ? `<button class="knopf" type="button" data-tun="bn-laden">${esc(t(bn.vorhanden || bn.angefangen ? 'web.btn.bn_finish' : 'web.btn.bn_pull'))}</button>` : ''}
-        ${bn.vorhanden || bn.angefangen ? `<button class="knopf zweit klein-knopf" type="button" data-tun="bn-entfernen" data-mb="${esc(bn.mb)}">${esc(t('web.btn.bn_remove'))}</button>` : ''}
-      </div>
-      ${bn.vorhanden ? `<div class="feld abstand"><span>${esc(t('web.bn.use'))}</span>${schalter('bn-schalten', [[true, 'nx.on'], [false, 'nx.off']], bn.an)}</div>` : ''}
-      ${bn.vorhanden || bb.vorhanden ? `<div class="feld abstand"><span>${esc(t('web.bn.auto'))}</span>${schalter('bn-auto', [[true, 'nx.on'], [false, 'nx.off']], bn.auto_update)}
-        <small class="leise">${esc(t('web.bn.auto.text'))}</small></div>` : ''}
-      ${bigTeil}
+    const beenaraKarte = `<section class="karte" id="bn-karte" aria-labelledby="bn-titel">
+      ${bnTeil(S.ws.bn, S.ws.bb)}
+      ${bbTeil(S.ws.bb)}
       ${laufBlock()}</section>`;
-    // Texterkennung (OCR): liest Scans und Fotos, damit Gedächtnis und BeeNara auch sie einsortieren.
-    const oc = w.ocr;
-    const ocChip = oc.bereit ? ['wache', 'web.ocr.chip.on'] : oc.grund === 'aus' ? ['aus', 'web.bn.chip.off']
-      : oc.vorhanden || oc.angefangen ? ['frage', 'web.bn.chip.incomplete'] : ['aus', 'web.bn.chip.missing'];
-    const ocUnfertig = !oc.vorhanden || oc.angefangen || oc.grund === 'version' || oc.grund === 'laufzeit';
-    const ocrKarte = `<section class="karte" aria-labelledby="ocr-titel"><div class="zeile weit"><h2 id="ocr-titel" class="mit-symbol">${P.sprite('lupe', 'symbol')}<span>${esc(ohneEmoji(t('ocr.title')))}</span></h2>
-        <span class="chip ${ocChip[0]}">${esc(t(ocChip[1]))}</span></div>
-      <p class="hinweis">${esc(t('ocr.what'))}</p>
-      ${oc.zeilen.map((z) => `<p class="mit-symbol ${z.art === 'ask' ? '' : 'leise'}">${symbol(z.emoji, z.art)}<span>${esc(ohneEmoji(z.text))}</span></p>`).join('')}
-      <div class="zeile abstand">
-        ${ocUnfertig ? `<button class="knopf" type="button" data-tun="ocr-laden">${esc(t(oc.vorhanden || oc.angefangen ? 'web.btn.bn_finish' : 'web.btn.ocr_pull'))}</button>` : ''}
-        ${oc.vorhanden || oc.angefangen ? `<button class="knopf zweit klein-knopf" type="button" data-tun="ocr-entfernen" data-mb="${esc(oc.mb)}">${esc(t('web.btn.bn_remove'))}</button>` : ''}
-      </div>
-      ${oc.vorhanden ? `<div class="feld abstand"><span>${esc(t('web.ocr.use'))}</span>${schalter('ocr-schalten', [[true, 'nx.on'], [false, 'nx.off']], oc.an)}</div>` : ''}</section>`;
     const checks = S.check ? `<table class="liste"><tbody>${S.check.map((c) => `<tr><td>${P.sprite(c.status === 'ok' ? 'haken' : c.status === 'warn' ? 'warnung' : 'kreuz', 'symbol')}<span class="sr-only">${esc(c.status)}</span></td>
       <td><b>${esc(c.titel)}</b></td><td class="klein">${esc(c.detail)}</td></tr>`).join('')}</tbody></table>` : '';
     return `${seitenKopf('web.nav.workshop', 'web.nav.workshop.k')}
@@ -1102,20 +1182,15 @@
             <div class="feld"><span>${esc(t('web.ws.enrich'))}</span>${schalter('nacherfassung', [[true, 'nx.on'], [false, 'nx.off']], p.nacherfassung)}
               <small class="leise">${esc(t('help.d.enrich'))}</small></div>
             <form class="feld" data-form="modell"><span>${esc(t('r.model.title'))}</span>
-              <div class="zeile"><select name="modell">${w.sorten.map((s) => `<option value="${esc(s.id)}" ${s.id === w.modell ? 'selected' : ''}>${esc(s.kurz)} · ${esc(s.id)}</option>`).join('')}
-              ${w.sorten.some((s) => s.id === w.modell) ? '' : `<option value="${esc(w.modell)}" selected>${esc(w.modell)}</option>`}</select>
+              <div class="zeile"><select name="modell">${sorten.map((s) => `<option value="${esc(s.id)}" ${s.id === S.z.modell ? 'selected' : ''}>${esc(s.kurz)} · ${esc(s.id)}</option>`).join('')}
+              ${sorten.some((s) => s.id === S.z.modell) ? '' : `<option value="${esc(S.z.modell)}" selected>${esc(S.z.modell)}</option>`}</select>
               <button class="knopf zweit klein-knopf" type="submit">${esc(t('web.btn.save'))}</button></div>
               <small class="leise">${esc(t('web.ws.model_hint'))}</small></form>
           </div></section>` : ''}
         ${beenaraKarte}
-        ${ocrKarte}
+        ${ocrKarte(S.ws.ocr)}
         ${ollamaKarte(S.ollama)}
-        <section class="karte"><h2>${esc(t('web.ws.access'))}</h2>
-          <table class="liste"><tbody>
-            <tr><td class="mit-symbol">${P.sprite('schluessel', 'symbol')}<b>${esc(t('r.key.title'))}</b></td><td>${w.schluessel.quelle ? `<span class="mono">${esc(w.schluessel.maskiert)}</span> <span class="leise klein">(${esc(t('web.key.' + w.schluessel.quelle))})</span>` : `<span class="leise">${esc(t('r.key.none'))}</span>`}</td><td><code>schluessel setzen</code></td></tr>
-            <tr><td class="mit-symbol">${P.sprite('route', 'symbol')}<b>${esc(t('r.routes.title'))}</b></td><td>${['discord', 'email'].map((k) => `<span class="chip ${w.flugrouten[k] ? 'wache' : 'aus'}">${esc(t('web.routes.' + k))}</span>`).join(' ')}${w.flugrouten_hinweis ? `<div class="leise klein">${esc(w.flugrouten_hinweis)}</div>` : ''}</td><td><code>flugrouten setup</code></td></tr>
-          </tbody></table>
-          <p class="hinweis">${esc(t('web.ws.access.text'))}</p></section>
+        ${zugaengeKarte(S.ws.zg)}
         <section class="karte"><div class="zeile weit"><h2 class="mit-symbol">${P.sprite('zahnrad', 'symbol')}<span>${esc(t('web.ws.check'))}</span></h2>
           <button class="knopf zweit" type="button" data-tun="stock-check">${esc(t('web.btn.check'))}</button></div>
           <p class="hinweis">${esc(t('help.d.doctor'))}</p>${checks}</section>
@@ -1426,6 +1501,7 @@
         const texte = await lesen('texte');
         T = texte.texte;
         S.z.sprache = texte.sprache;
+        S.ws = {};
       }
       einstellungenAnwenden();
       rahmenZeichnen();
@@ -1542,18 +1618,25 @@
     'modi-pruefen': async () => { try { S.modi = await tun('modi_pruefen'); } catch (e) { fehler(e); } S.ollama = null; seiteZeichnen(true); },
     'stock-check': async () => { try { S.check = (await tun('stock_check')).checks; } catch (e) { fehler(e); } seiteZeichnen(true); },
     // -- BeeNara (Werkstatt) --
-    'bn-laden': async () => { bnMelden(await arbeit('beenara_laden')); seiteZeichnen(true); },
+    // Jede dieser Aktionen antwortet mit dem frischen Stand ihrer Karte (S.ws) — die Seite zeichnet
+    // damit sofort richtig und fragt im Hintergrund trotzdem noch einmal nach.
+    'bn-laden': async () => {
+      const r = await arbeit('beenara_laden');
+      bnMelden(r);
+      if (r) S.ws.bn = r.beenara;
+      seiteZeichnen(true);
+    },
     'bn-schalten': async (el) => {
-      try { await tun('beenara_schalten', { an: bool(el.dataset.wert) }); } catch (e) { fehler(e); }
+      try { S.ws.bn = await tun('beenara_schalten', { an: bool(el.dataset.wert) }); } catch (e) { fehler(e); }
       await zustandLaden(); seiteZeichnen(true);
     },
     'bn-auto': async (el) => {
-      try { await tun('beenara_auto_update', { an: bool(el.dataset.wert) }); } catch (e) { fehler(e); }
+      try { S.ws.bn = await tun('beenara_auto_update', { an: bool(el.dataset.wert) }); } catch (e) { fehler(e); }
       await zustandLaden(); seiteZeichnen(true);
     },
     'bn-entfernen': async (el) => {
       if (!await bestaetigen({ titel: t('web.btn.bn_remove'), text: t('web.bn.remove.text', { mb: el.dataset.mb }), ja: t('web.btn.bn_remove'), gefahr: true })) return;
-      try { await tun('beenara_entfernen'); hinweis({ titel: t('bn.remove.done') }); } catch (e) { fehler(e); }
+      try { S.ws.bn = await tun('beenara_entfernen'); hinweis({ titel: t('bn.remove.done') }); } catch (e) { fehler(e); }
       await zustandLaden(); seiteZeichnen(true);
     },
     // -- BeeNara Big (Werkstatt) --
@@ -1561,15 +1644,16 @@
       const r = await arbeit('beenara_big_laden');
       if (r) hinweis(r.ok ? { titel: t('web.toast.bb.ready'), text: t('web.toast.bb.ready.text'), art: 'erfolg' }
         : { titel: t('web.toast.bb.failed'), text: t('web.toast.bn.failed.text'), art: 'fehler' });
+      if (r) S.ws.bb = r.beenara_big;
       seiteZeichnen(true);
     },
     'bb-modell': async (el) => {
-      try { await tun('beenara_modell', { modell: el.dataset.wert }); } catch (e) { fehler(e); }
+      try { S.ws.bb = await tun('beenara_modell', { modell: el.dataset.wert }); } catch (e) { fehler(e); }
       seiteZeichnen(true);
     },
     'bb-entfernen': async (el) => {
       if (!await bestaetigen({ titel: t('web.btn.bn_remove'), text: t('web.bb.remove.text', { mb: el.dataset.mb }), ja: t('web.btn.bn_remove'), gefahr: true })) return;
-      try { await tun('beenara_big_entfernen'); hinweis({ titel: t('bb.remove.done') }); } catch (e) { fehler(e); }
+      try { S.ws.bb = await tun('beenara_big_entfernen'); hinweis({ titel: t('bb.remove.done') }); } catch (e) { fehler(e); }
       await zustandLaden(); seiteZeichnen(true);
     },
     // -- Texterkennung (Werkstatt) --
@@ -1582,15 +1666,16 @@
       const r = await arbeit('ocr_laden');
       if (r) hinweis(r.ok ? { titel: t('web.toast.ocr.ready'), text: t('web.toast.ocr.ready.text'), art: 'erfolg' }
         : { titel: t('web.toast.ocr.failed'), text: t('web.toast.bn.failed.text'), art: 'fehler' });
+      if (r) S.ws.ocr = r.ocr;
       seiteZeichnen(true);
     },
     'ocr-schalten': async (el) => {
-      try { await tun('ocr_schalten', { an: bool(el.dataset.wert) }); } catch (e) { fehler(e); }
+      try { S.ws.ocr = await tun('ocr_schalten', { an: bool(el.dataset.wert) }); } catch (e) { fehler(e); }
       seiteZeichnen(true);
     },
     'ocr-entfernen': async (el) => {
       if (!await bestaetigen({ titel: t('web.btn.bn_remove'), text: t('web.ocr.remove.text', { mb: el.dataset.mb }), ja: t('web.btn.bn_remove'), gefahr: true })) return;
-      try { await tun('ocr_entfernen'); hinweis({ titel: t('ocr.remove.done') }); } catch (e) { fehler(e); }
+      try { S.ws.ocr = await tun('ocr_entfernen'); hinweis({ titel: t('ocr.remove.done') }); } catch (e) { fehler(e); }
       seiteZeichnen(true);
     },
     // -- Ollama-Modelle: Sprachmodell und Gedächtnis-Modell (Werkstatt) --
@@ -1616,7 +1701,7 @@
       try {
         const r = await tun('wechseln', { pfad: el.dataset.pfad });
         if (r.einrichten) { S.e = neueEinrichtung(); S.e.pfad = r.pfad; location.hash = '#/einrichten'; return; }
-        S.vorschau = null; S.ergebnis = null; S.rueck.index = 0; S.e = null;
+        S.vorschau = null; S.ergebnis = null; S.rueck.index = 0; S.e = null; S.ws = {};
         await zustandLaden();
         location.hash = '#/zuhause';
         rahmenZeichnen(); seiteZeichnen(false);

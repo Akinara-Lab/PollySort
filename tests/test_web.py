@@ -179,9 +179,10 @@ def test_schluessel_verlassen_den_rechner_nie(tmp_path):
     geheim = "sk-or-v1-supergeheim-1234567890abcd"
     config.save_credentials(geheim)
     d, _ = _eingerichtet(tmp_path)
-    alles = json.dumps([d.werkstatt(), d.zustand(), d.texte()], ensure_ascii=False)
+    alles = json.dumps([d.werkstatt_zugaenge(), d.werkstatt_beenara(), d.werkstatt_big(), d.werkstatt_ocr(),
+                        d.zustand(), d.texte()], ensure_ascii=False)
     assert geheim not in alles
-    assert d.werkstatt()["schluessel"]["maskiert"] == "****abcd"
+    assert d.werkstatt_zugaenge()["schluessel"]["maskiert"] == "****abcd"
 
 
 def test_werkstatt_sagt_wo_zugangsdaten_liegen(tmp_path, tresor_im_speicher, monkeypatch):
@@ -192,14 +193,14 @@ def test_werkstatt_sagt_wo_zugangsdaten_liegen(tmp_path, tresor_im_speicher, mon
     config.save_credentials("sk-or-v1-supergeheim-1234567890abcd")
     save_flugrouten(Flugrouten(discord=DiscordConfig(enabled=True, bot_token=geheim, channel_id="1")))
     d, _ = _eingerichtet(tmp_path)
-    w = d.werkstatt()
+    w = d.werkstatt_zugaenge()
     assert w["schluessel"] == {"quelle": "tresor", "maskiert": "****abcd"}
     assert w["flugrouten_hinweis"] == "", "alles im Tresor — nichts zu melden"
 
     monkeypatch.setattr(tresor, "_pruefen", lambda: (None, "kein_speicher"))
     config.save_credentials("sk-or-v1-supergeheim-1234567890abcd")
     save_flugrouten(Flugrouten(discord=DiscordConfig(enabled=True, bot_token=geheim, channel_id="1")))
-    w = d.werkstatt()
+    w = d.werkstatt_zugaenge()
     assert w["schluessel"]["quelle"] == "datei"
     assert "flugrouten.toml" in w["flugrouten_hinweis"]
     assert geheim not in json.dumps(w, ensure_ascii=False)
@@ -364,4 +365,4 @@ def test_schwarm_sagt_ob_die_wache_laeuft(tmp_path):
         assert d.schwarm()["wache"] is True
     finally:
         d.wache.stoppen()
-    assert set(d.werkstatt()["flugrouten"]) == {"discord", "email"}, "keine Schein-Flugroute"
+    assert set(d.werkstatt_zugaenge()["flugrouten"]) == {"discord", "email"}, "keine Schein-Flugroute"
