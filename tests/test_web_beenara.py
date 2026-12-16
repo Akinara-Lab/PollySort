@@ -126,7 +126,7 @@ def test_ausfall_beim_laden_reisst_das_flugbrett_nicht_ab(tmp_path, monkeypatch)
 # --------------------------------------------------------------------------- #
 def test_werkstatt_zeigt_dieselben_zeilen_wie_die_konsole(tmp_path):
     d, buero = _buero(tmp_path)
-    bn = d.werkstatt()["beenara"]
+    bn = d.werkstatt_beenara()
     erwartet = [text for _a, _e, text in beenara.bericht(config.load_config(), buero)]
     assert [z["text"] for z in bn["zeilen"]] == erwartet
     assert bn["vorhanden"] is False and bn["grund"] == "modell" and bn["bereit"] is False

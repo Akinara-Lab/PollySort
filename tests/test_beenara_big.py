@@ -350,8 +350,9 @@ def test_konsole_big_status_ohne_gpu():
 def test_werkstatt_zeigt_big_und_nimmt_die_modellwahl(tmp_path):
     from pollysort.web.dienst import Dienst, Ungueltig
     d = Dienst()
-    bb = d.werkstatt()["beenara_big"]
+    bb = d.werkstatt_big()
     assert bb["vorhanden"] is False and bb["gpu_grund"] == "keine" and bb["modus"] == "auto"
+    assert bb["gpu_geprueft"] is True, "der Test kennt seine Grafikkarte (conftest)"
     assert d.beenara_modell(modell="big")["ergebnis"]["modus"] == "big"
     with pytest.raises(Ungueltig):
         d.beenara_modell(modell="riesig")

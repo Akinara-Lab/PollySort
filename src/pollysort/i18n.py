@@ -3151,6 +3151,7 @@ _CATALOG: dict[str, dict[str, str]] = {
                                  "en": "What is missing is in the log and in the workshop."},
     "web.btn.bb_pull": {"de": "Herunterladen (ca. 3,5 GB)", "en": "Download (about 3.5 GB)"},
     "web.bb.chip.gpu": {"de": "GPU fehlt", "en": "no GPU"},
+    "web.bb.gpu.checking": {"de": "Grafikkarte wird geprüft …", "en": "Checking the graphics card …"},
     "web.bb.modell": {"de": "Welches Modell sortiert", "en": "Which model sorts"},
     "web.bb.auto": {"de": "Automatisch", "en": "Automatic"},
     "web.bb.klein": {"de": "Nur BeeNara", "en": "BeeNara only"},

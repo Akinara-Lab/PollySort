@@ -239,49 +239,61 @@ class Dienst:
         except OSError:
             return False
 
-    def _beenara(self, *, zeilen: bool = True) -> dict:
+    def _beenara(self, cfg=None, *, zeilen: bool = True) -> dict:
         """Der Stand von BeeNara — für Kopfzeile, Assistent und Werkstatt. Rein lokal, kein Netz.
-        ``zeilen``: dieselben Statuszeilen wie ``beenara`` in der Konsole (beenara.bericht)."""
+        ``zeilen``: dieselben Statuszeilen wie ``beenara`` in der Konsole (beenara.bericht).
+        Jeder Stand wird dabei nur einmal gelesen (beenara.momentaufnahme)."""
         from .. import beenara, modell_update
-        cfg = config.load_config()
-        s = beenara.stand()
-        grund = beenara.warum_nicht(cfg)
-        info = {"bereit": grund is None, "grund": grund, "an": bool(cfg.beenara),
-                "vorhanden": s.vollstaendig, "angefangen": s.angefangen, "passend": s.passend,
-                "version": s.version, "mb": s.mb, "ungefaehr_mb": beenara.UNGEFAEHR_MB,
-                "repo": beenara.REPO, "auto_update": bool(cfg.beenara_auto_update),
-                "aktualisiert": modell_update.laeuft()}
-        if zeilen:
-            hive = self.hive if self.hive and config.is_setup(self.hive) else None
-            info["zeilen"] = [{"art": art, "emoji": emoji, "text": text}
-                              for art, emoji, text in beenara.bericht(cfg, hive)]
+        cfg = cfg or config.load_config()
+        with beenara.momentaufnahme():
+            s = beenara.stand()
+            grund = beenara.warum_nicht(cfg)
+            info = {"bereit": grund is None, "grund": grund, "an": bool(cfg.beenara),
+                    "vorhanden": s.vollstaendig, "angefangen": s.angefangen, "passend": s.passend,
+                    "version": s.version, "mb": s.mb, "ungefaehr_mb": beenara.UNGEFAEHR_MB,
+                    "repo": beenara.REPO, "auto_update": bool(cfg.beenara_auto_update),
+                    "aktualisiert": modell_update.laeuft()}
+            if zeilen:
+                hive = self.hive if self.hive and config.is_setup(self.hive) else None
+                info["zeilen"] = [{"art": art, "emoji": emoji, "text": text}
+                                  for art, emoji, text in beenara.bericht(cfg, hive)]
         return info
 
-    def _beenara_big(self) -> dict:
-        """Der Stand von BeeNara Big und die Modellwahl — für die Werkstatt. Rein lokal, kein Netz
-        (``nvidia-smi`` fragt nur die eigene Grafikkarte)."""
-        from .. import beenara_big
-        cfg = config.load_config()
-        s = beenara_big.stand()
-        grund = beenara_big.warum_nicht(cfg)
-        return {"bereit": grund is None, "grund": grund, "vorhanden": s.vollstaendig,
-                "angefangen": s.angefangen, "passend": s.passend, "version": s.version, "mb": s.mb,
-                "ungefaehr_mb": beenara_big.UNGEFAEHR_MB, "repo": beenara_big.REPO,
-                "gpu_grund": beenara_big.gpu_grund(), "modus": cfg.beenara_modell,
-                "zeilen": [{"art": art, "emoji": emoji, "text": text}
-                           for art, emoji, text in beenara_big.bericht(cfg)]}
+    def _beenara_big(self, cfg=None) -> dict:
+        """Der Stand von BeeNara Big und die Modellwahl — für die Werkstatt. Rein lokal, kein Netz.
 
-    def _ocr(self) -> dict:
+        Wartet nie auf ``nvidia-smi`` (0,9–1,5 s): Ist die Grafikkarte noch nicht geprüft, startet
+        die Prüfung im Hintergrund und die Antwort sagt ``gpu_geprueft: False`` — ohne Zeilen und
+        ohne Urteil, das an der Karte hängt. Die Seite fragt dann gleich noch einmal."""
+        from .. import beenara, beenara_big
+        cfg = cfg or config.load_config()
+        with beenara.momentaufnahme():
+            s = beenara_big.stand()
+            info = {"vorhanden": s.vollstaendig, "angefangen": s.angefangen, "passend": s.passend,
+                    "version": s.version, "mb": s.mb, "ungefaehr_mb": beenara_big.UNGEFAEHR_MB,
+                    "repo": beenara_big.REPO, "modus": cfg.beenara_modell}
+            if not beenara_big.gpus_bekannt():
+                beenara_big.gpus_vorab()
+                return {**info, "gpu_geprueft": False, "bereit": False, "grund": None,
+                        "gpu_grund": None, "zeilen": []}
+            grund = beenara_big.warum_nicht(cfg)
+            return {**info, "gpu_geprueft": True, "bereit": grund is None, "grund": grund,
+                    "gpu_grund": beenara_big.gpu_grund(),
+                    "zeilen": [{"art": art, "emoji": emoji, "text": text}
+                               for art, emoji, text in beenara_big.bericht(cfg)]}
+
+    def _ocr(self, cfg=None) -> dict:
         """Der Stand der Texterkennung — für die Werkstatt. Rein lokal, kein Netz."""
-        from .. import ocr
-        cfg = config.load_config()
-        s = ocr.stand()
-        grund = ocr.warum_nicht(cfg)
-        return {"bereit": grund is None, "grund": grund, "an": bool(getattr(cfg, "ocr", True)),
-                "vorhanden": s.vollstaendig, "angefangen": s.angefangen, "passend": s.passend,
-                "version": s.version, "mb": s.mb, "ungefaehr_mb": ocr.UNGEFAEHR_MB,
-                "zeilen": [{"art": art, "emoji": emoji, "text": text}
-                           for art, emoji, text in ocr.bericht(cfg)]}
+        from .. import beenara, ocr
+        cfg = cfg or config.load_config()
+        with beenara.momentaufnahme():
+            s = ocr.stand()
+            grund = ocr.warum_nicht(cfg)
+            return {"bereit": grund is None, "grund": grund, "an": bool(getattr(cfg, "ocr", True)),
+                    "vorhanden": s.vollstaendig, "angefangen": s.angefangen, "passend": s.passend,
+                    "version": s.version, "mb": s.mb, "ungefaehr_mb": ocr.UNGEFAEHR_MB,
+                    "zeilen": [{"art": art, "emoji": emoji, "text": text}
+                               for art, emoji, text in ocr.bericht(cfg)]}
 
     @staticmethod
     def _provider(name: str) -> str:
@@ -332,7 +344,9 @@ class Dienst:
             "erststart": not cfg.onboarded, "einstellungen": self._einstellungen(cfg),
             "projekt": projekt, "projekte": self._projektliste(), "stock": stock,
             "wache": self.wache.status(), "beschaeftigt": self._arbeit.locked(),
-            "beenara": self._beenara(zeilen=False),
+            "beenara": self._beenara(cfg, zeilen=False),
+            # Für die Werkstatt, die damit sofort steht: das Cloud-Sprachmodell und die Auswahl dafür.
+            "modell": cfg.llm_model, "sorten": [{"kurz": k, "id": v} for k, v in NEKTAR_SORTEN.items()],
         }
 
     @ansicht
@@ -450,12 +464,33 @@ class Dienst:
                 "eintraege": [self._eintrag(r) for r in store.query(status=Status.QUARANTINED.value)],
                 "dubletten": dubletten}
 
+    # ------------------------------------------------------------------ #
+    #  Werkstatt. Die Seite steht sofort mit dem, was 'zustand' schon weiß; diese Karten lädt sie
+    #  danach einzeln nach (wie 'ollama_modelle') und zeichnet sie neu, sobald die Antwort da ist.
+    #  Gemessen am 2026-12-09: Als eine Ansicht dauerte das erste Öffnen 1,7–1,9 s (nvidia-smi,
+    #  Tresor), jedes weitere 0,13–0,18 s.
+    # ------------------------------------------------------------------ #
     @ansicht
-    def werkstatt(self) -> dict:
-        """Einstellungen & Zugänge — Schlüssel und Flugrouten nur maskiert."""
+    def werkstatt_beenara(self) -> dict:
+        """Die BeeNara-Karte: Stand, dieselben Zeilen wie in der Konsole, Schalter."""
+        return self._beenara()
+
+    @ansicht
+    def werkstatt_big(self) -> dict:
+        """Der Big-Teil der BeeNara-Karte. Steht ``gpu_geprueft: False`` darin, fragt die Seite
+        gleich noch einmal — ``nvidia-smi`` läuft dann im Hintergrund."""
+        return self._beenara_big()
+
+    @ansicht
+    def werkstatt_ocr(self) -> dict:
+        """Die Karte der Texterkennung."""
+        return self._ocr()
+
+    @ansicht
+    def werkstatt_zugaenge(self) -> dict:
+        """Schlüssel und Flugrouten — nur maskiert. Der erste Blick in den Tresor kostet ~0,3 s."""
         from .. import tresor
         from ..flugrouten import ablage, default_path, load_flugrouten, mask
-        cfg = config.load_config()
         env = os.environ.get("OPENROUTER_API_KEY")
         gespeichert = config.CREDENTIALS_PATH.exists() and config.load_credentials()
         # „tresor" = Anmeldeinformationsverwaltung des Betriebssystems, „datei" = Klartext-Datei.
@@ -467,18 +502,9 @@ class Dienst:
         # Liegt ein Geheimnis der Flugrouten nicht im Tresor, sagt die Werkstatt das dazu.
         lagen = ablage().values()
         offen = next((la for la in tresor.LAGEN[:2] if la in lagen), "")
-        projekt = None
-        if self.hive and config.is_setup(self.hive):
-            seed = config.load_seed(self.hive)
-            projekt = {"modus": seed.provider, "wache": seed.watch,
-                       "nacherfassung": seed.nacherfassung, "schwelle": seed.threshold_assign}
-        return {"einstellungen": self._einstellungen(cfg), "projekt": projekt,
-                "schluessel": schluessel,
+        return {"schluessel": schluessel,
                 "flugrouten": {"discord": fr.discord.enabled, "email": fr.email.enabled},
-                "flugrouten_hinweis": tresor.lage_text(offen, default_path()),
-                "modell": cfg.llm_model,
-                "sorten": [{"kurz": k, "id": v} for k, v in NEKTAR_SORTEN.items()],
-                "beenara": self._beenara(), "beenara_big": self._beenara_big(), "ocr": self._ocr()}
+                "flugrouten_hinweis": tresor.lage_text(offen, default_path())}
 
     # ------------------------------------------------------------------ #
     #  Flugrouten einrichten — die Funktionen hinter einem Formular in der Werkstatt.
@@ -1442,6 +1468,13 @@ class Dienst:
         config.save_config(cfg)
         self.con.honey(i18n.t("bn.auto.on" if an else "bn.auto.off"), "🔄")
         return self._beenara()
+
+    def vorwaermen(self) -> None:
+        """Beim Start der App, wenn der Server schon antwortet: was der erste Blick in die Werkstatt
+        sonst selbst fragen müsste, im Hintergrund holen — ``nvidia-smi`` für die Big-Karte. Ein
+        eigener Prozess, der Server bleibt dabei frei."""
+        from .. import beenara_big
+        beenara_big.gpus_vorab()
 
     def hintergrund_aktualisieren(self) -> threading.Thread | None:
         """Beim Start der App: veraltete Modelle im Hintergrund nachladen und einmal am Tag den Hub nach
