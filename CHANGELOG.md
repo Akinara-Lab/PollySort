@@ -9,6 +9,17 @@ sichtbar ist der Produktname PollySort.
 
 ## [Unveröffentlicht]
 
+### Schneller und flüssiger
+- **BeeNara lädt in einem eigenen Prozess.** Beim ersten Sortierlauf nach dem Start hielt das Öffnen
+  des Modells (Tokenizer und ONNX Runtime) PollySort 3–4 s lang fest — so lange antwortete das
+  Flugbrett nicht, ein Klick in die Werkstatt dauerte 3 s statt 0,16 s. Jetzt lädt ein zweiter
+  Prozess das Modell und entscheidet dort; die längste Antwort des Flugbretts beim Laden sank von
+  1,4 s auf 0,03 s, die Entscheidungen sind bitgleich, eine Entscheidung kostet wenige Millisekunden
+  mehr. Die App startet das Laden gleich nach dem Öffnen, wenn das Projekt BeeNara nimmt; der erste
+  Sortierlauf wartet dann nicht. Stürzt der Prozess ab, macht der Lauf ohne BeeNara weiter und der
+  nächste startet ihn neu. `POLLYSORT_BEENARA_PROZESS=aus` lädt wie bisher im selben Prozess.
+  BeeNara Big und die Texterkennung laden weiter im selben Prozess.
+
 ### Werkstatt öffnet sofort
 - **Die Werkstatt steht sofort nach dem Klick**, auch beim ersten Öffnen: Sie zeichnet mit dem, was
   die Seite schon weiß, und die Karten BeeNara, BeeNara Big, Texterkennung und Zugänge laden ihren
@@ -23,6 +34,22 @@ sichtbar ist der Produktname PollySort.
   Entfernen, Installieren und Update ist der nächste Blick frisch. Die Ansicht `werkstatt` ist durch
   `werkstatt_beenara`, `werkstatt_big`, `werkstatt_ocr` und `werkstatt_zugaenge` ersetzt. Das
   Cloud-Sprachmodell und seine Auswahl kommen mit `zustand`.
+
+### Texterkennung: mehr als nur Text
+- **Was die OCR liest, bleibt erhalten.** `ocr.lesen()` liefert jetzt ein Ergebnis mit jeder gefundenen
+  Zeile: ihre Lage auf der Seite (als Anteil an Breite und Höhe), ihre Schrifthöhe und wie sicher
+  RapidOCR sie gelesen hat — dazu die **Lesegüte** des ganzen Dokuments (mittlere Zuversicht je
+  Zeichen). `ocr.text()` gibt denselben Text wie bisher, Zeichen für Zeichen (geprüft auf allen Scans
+  und Fotos der Testprojekte und auf echten Dokumenten).
+- **Jede Datei wird nur einmal gelesen — auch über einen Neustart.** Das Ergebnis liegt im Projekt unter
+  `.honig/ocr/<SHA-256>.json`, neben den anderen Speichern; nur lokal, nie hochgeladen. Vorschau,
+  Anwenden, BeeNara und Nacherfassung lesen danach aus dem Cache. Dateien außerhalb eines Projekts
+  bleiben wie bisher nur im Speicher.
+- **Gemessen und bewusst nicht eingebaut:** eine strengere Grenze für unsichere Zeilen und eine
+  Rückfrage bei schlechter Lesegüte. Auf 140 verschlechterten Fotos (unscharf, klein, dunkel, stark
+  komprimiert) hat weder BeeNara Big v0.6.1 noch klein v0.4 ein einziges Dokument falsch einsortiert —
+  bei schlecht gelesenem Text werden beide von selbst unsicher. Die Rückfrage-Regel hätte keinen Fehler
+  verhindert, nur 5 (Big) bzw. 8 (klein) richtige Einsortierungen zu Rückfragen gemacht.
 
 ## [0.5.0b1] — 2026-12-04 — Postfach & Discord, Texterkennung, BeeNara v0.6
 

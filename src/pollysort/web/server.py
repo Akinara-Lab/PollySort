@@ -334,6 +334,7 @@ def main(argv: list[str] | None = None) -> int:
     httpd, url, dienst = starten(hive, port=args.port, browser=not args.kein_browser)
     dienst.hintergrund_aktualisieren()      # passt ein Modell nicht mehr: im Hintergrund nachladen
     dienst.vorwaermen()                     # nvidia-smi für die Werkstatt, ohne dass jemand wartet
+    dienst.beenara_vorstarten()             # BeeNara schon laden (eigener Prozess, hält nichts an)
     print(f"🐝  {i18n.t('web.cli.open', url=url)}", flush=True)
     print(f"🐝  {i18n.t('web.cli.stop')}", flush=True)
     try:
