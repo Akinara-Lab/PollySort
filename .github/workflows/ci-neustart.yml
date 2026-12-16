@@ -1,0 +1,66 @@
+name: CI-Neustart
+
+# Startet CI-Jobs neu, die nie einen Runner bekommen haben.
+#
+# macOS-Jobs warten oft vergeblich auf einen Runner. Nach ~15 min bricht GitHub sie ab
+# („The job was not acquired by Runner of type hosted even after multiple attempts“). Der Job ist
+# dann „cancelled“ und hat keinen einzigen Schritt. Weil alle sechs CI-Jobs Pflicht sind, blieb
+# der Pull Request rot, bis jemand von Hand `gh run rerun --failed` aufrief.
+#
+# Neu gestartet wird nur, wenn JEDER nicht erfolgreiche Job so ein Runner-Abbruch ist. Bei einem
+# echten Test- oder Lint-Fehler passiert nichts. Höchstens 3 Neustarts je Lauf (Versuche 1–3).
+#
+# Greift erst, wenn diese Datei auf main liegt: workflow_run nimmt immer die Fassung des
+# Default-Branches.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  actions: write          # Lauf lesen und neu starten
+  checks: read            # Hinweise (Annotationen) der Jobs lesen
+
+jobs:
+  neustart:
+    if: >-
+      (github.event.workflow_run.conclusion == 'failure' ||
+       github.event.workflow_run.conclusion == 'cancelled') &&
+      github.event.workflow_run.run_attempt < 4
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Abgebrochene Jobs ohne Runner neu starten
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          LAUF: ${{ github.event.workflow_run.id }}
+          VERSUCH: ${{ github.event.workflow_run.run_attempt }}
+        # Nur gh mit seinem eingebauten --jq, kein eigenes jq: So läuft derselbe Schritt auch lokal.
+        run: |
+          set -euo pipefail
+          # Je nicht erfolgreichem Job eine Zeile: ID, Ergebnis, Zahl der Schritte, Name.
+          zeilen=$(gh api "repos/$GH_REPO/actions/runs/$LAUF/attempts/$VERSUCH/jobs?per_page=100" --jq '
+            .jobs[] | select(.conclusion != "success" and .conclusion != "skipped")
+            | [.id, .conclusion, (.steps // [] | length), .name] | @tsv')
+          if [ -z "$zeilen" ]; then
+            echo "Lauf $LAUF, Versuch $VERSUCH: kein Job fehlgeschlagen, nichts zu tun."
+            exit 0
+          fi
+          # Ein Runner-Abbruch ist „cancelled“, ohne Schritte, mit GitHubs Hinweis „not acquired by Runner“.
+          anzahl=0
+          while IFS=$'\t' read -r id ergebnis schritte name; do
+            anzahl=$((anzahl + 1))
+            if [ "$ergebnis" != "cancelled" ] || [ "$schritte" -ne 0 ]; then
+              echo "$name: $ergebnis nach $schritte Schritten — echter Fehler, kein Neustart."
+              exit 0
+            fi
+            if ! gh api "repos/$GH_REPO/check-runs/$id/annotations" --jq '.[].message' | grep -q "not acquired by Runner"; then
+              echo "$name: abgebrochen, aber ohne GitHubs Runner-Hinweis — kein Neustart."
+              exit 0
+            fi
+            echo "$name: hat keinen Runner bekommen."
+          done <<<"$zeilen"
+          echo "Lauf $LAUF, Versuch $VERSUCH: $anzahl Job(s) ohne Runner → neu starten."
+          gh run rerun "$LAUF" --failed

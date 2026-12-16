@@ -51,6 +51,14 @@ sichtbar ist der Produktname PollySort.
   bei schlecht gelesenem Text werden beide von selbst unsicher. Die Rückfrage-Regel hätte keinen Fehler
   verhindert, nur 5 (Big) bzw. 8 (klein) richtige Einsortierungen zu Rückfragen gemacht.
 
+### CI: hängende macOS-Jobs starten selbst neu
+- **Neuer Workflow `.github/workflows/ci-neustart.yml`.** macOS-Jobs der CI bekommen oft keinen
+  Runner; GitHub bricht sie nach ~15 min ab. Weil alle sechs Jobs Pflicht sind, blieb der Pull
+  Request dann rot, bis jemand `gh run rerun --failed` aufrief. Jetzt startet der Workflow solche
+  Jobs selbst neu: nur wenn jeder nicht erfolgreiche Job abgebrochen ist, keinen einzigen Schritt
+  hat und GitHubs Hinweis „not acquired by Runner“ trägt, und höchstens dreimal je Lauf. Echte
+  Test- oder Lint-Fehler startet er nie neu. Er greift erst, wenn er auf `main` liegt.
+
 ## [0.5.0b1] — 2026-12-04 — Postfach & Discord, Texterkennung, BeeNara v0.6
 
 ### Sammelordner und BeeNara v0.6
